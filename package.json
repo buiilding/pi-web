@@ -27,6 +27,8 @@
   "files": [
     "bin",
     ".next",
+    "!.next/standalone",
+    "!.next/standalone/**",
     "!.next/cache",
     "!.next/dev",
     "!.next/**/*.js.map",
@@ -37,6 +39,9 @@
   "scripts": {
     "postinstall": "node bin/prepare-terminal.js",
     "dev": "next dev -H 127.0.0.1 -p 30141",
+    "desktop:dev": "electron desktop/app",
+    "desktop:build": "node desktop/build.cjs",
+    "desktop:package": "npm run desktop:build && node desktop/prepare-package.cjs && electron-builder --mac dmg zip",
     "dev:lan": "next dev -H 0.0.0.0 -p 30141",
     "build": "next build --webpack",
     "start": "next start -H 127.0.0.1 -p 30141",
@@ -58,6 +63,7 @@
     "@earendil-works/pi-tui": "1.7.0",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
+    "electron-chrome-extensions": "4.10.0",
     "js-yaml": "^5.2.3",
     "next": "16.4.6",
     "node-pty": "1.2.0-beta.15",
@@ -81,6 +87,8 @@
     "@types/semver": "7.8.0",
     "@types/web-push": "^3.6.4",
     "ansi_up": "^6.0.6",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "jiti": "^2.7.0",
@@ -100,5 +108,41 @@
     "remark-math": "^6.0.0",
     "tailwindcss": "^4.2.2",
     "typescript": "^5"
+  },
+  "build": {
+    "appId": "works.earendil.piweb",
+    "productName": "Pi Web",
+    "electronVersion": "45.5.0",
+    "directories": {
+      "app": "desktop/app",
+      "output": "dist/desktop"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "browser-tabs.cjs",
+      "OPEN-ARC-NOTICE.txt",
+      "BOW-NOTICE.txt",
+      "node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": ".next-desktop/standalone",
+        "to": "pi-web",
+        "filter": [
+          "**/*",
+          "!**/.git/**"
+        ]
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "desktop/app/icon.icns"
+    },
+    "asar": true
   }
 }

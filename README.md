@@ -49,6 +49,19 @@ pi-web update [--check] # update a global npm install
 
 To update, run `pi-web stop`, then `pi-web update` (or run the same install command again). To uninstall, run `npm uninstall -g @agegr/pi-web`.
 
+## Desktop App (macOS)
+
+Pi Web can run in an Electron window with its local server managed by the app. In a checkout, use `npm run desktop:dev`; this reuses a Pi Web development server already running on port `30141`, or starts one when the port is free.
+
+To package a macOS disk image and zip for the current machine's architecture, run:
+
+```bash
+npm install
+npm run desktop:package
+```
+
+The files are written to `dist/desktop`. The packaged app keeps its writable server runtime under the operating system's application data folder and continues to use the current user's `~/.pi/agent` configuration and sessions. Electron Builder signs when a local Developer ID is available; notarization still needs to be configured for distribution.
+
 ## Configuration
 
 For port and hostname, command-line options override the corresponding environment variables. Either `--no-open` or `PI_WEB_NO_OPEN=1` disables automatic browser opening. Run `pi-web --help` (or `-h`) to print startup options and exit without starting the server. Unknown options exit with an error.

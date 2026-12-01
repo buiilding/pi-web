@@ -17,6 +17,10 @@ try {
 const gfmAutolinkEmailLoader = join(configDir, "lib/gfm-autolink-email-loader.cjs");
 
 const nextConfig: NextConfig = {
+  // Desktop builds ship the self-contained server alongside the Electron shell.
+  output: "standalone",
+  // Keep a desktop package build from replacing the development server's .next tree.
+  distDir: process.env.PI_WEB_DESKTOP_BUILD === "1" ? ".next-desktop" : ".next",
   outputFileTracingRoot: configDir,
   experimental: {
     // proxy.ts matches /api/:path*, and Next buffers the request body whenever
