@@ -8,6 +8,8 @@ const { ElectronChromeExtensions } = require("electron-chrome-extensions");
 const fs = require("node:fs");
 const path = require("node:path");
 
+let currentBrowserTabs = null;
+
 const TAB_PREFERENCES = {
   sandbox: true,
   contextIsolation: true,
@@ -27,24 +29,29 @@ class BrowserTabs {
     this.nextId = 1;
     this.bounds = null;
     this.browserSession = session.fromPartition("persist:pi-web-browser");
+    currentBrowserTabs = this;
     this.browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     this.browserSession.setPermissionCheckHandler(() => false);
-    this.extensions = new ElectronChromeExtensions({
-      session: this.browserSession,
-      createTab: async (details) => {
-        const requestedUrl = typeof details.url === "string" && details.url ? details.url : "about:blank";
-        const tabId = this.create(isHttpUrl(requestedUrl) ? requestedUrl : "about:blank", details.active !== false);
-        return [this.get(tabId).webContents, this.window];
-      },
-      selectTab: (contents) => {
-        const tabId = this.findTab(contents);
-        if (tabId) this.activate(tabId);
-      },
-      removeTab: (contents) => {
-        const tabId = this.findTab(contents);
-        if (tabId) this.close(tabId);
-      },
-    });
+    this.extensions = ElectronChromeExtensions.fromSession(this.browserSession) ?? new ElectronChromeExtensions({
+        session: this.browserSession,
+        createTab: async (details) => {
+          const owner = currentBrowserTabs;
+          if (!owner?.window || owner.window.isDestroyed()) throw new Error("The browser window is not open.");
+          const requestedUrl = typeof details.url === "string" && details.url ? details.url : "about:blank";
+          const tabId = owner.create(isHttpUrl(requestedUrl) ? requestedUrl : "about:blank", details.active !== false);
+          return [owner.get(tabId).webContents, owner.window];
+        },
+        selectTab: (contents) => {
+          const owner = currentBrowserTabs;
+          const tabId = owner?.findTab(contents);
+          if (tabId) owner.activate(tabId);
+        },
+        removeTab: (contents) => {
+          const owner = currentBrowserTabs;
+          const tabId = owner?.findTab(contents);
+          if (tabId) owner.close(tabId);
+        },
+      });
     this.extensionPathsFile = path.join(app.getPath("userData"), "browser-extension-paths.json");
     this.ready = this.loadSavedExtensions();
   }
@@ -55,6 +62,10 @@ class BrowserTabs {
 
   activeId() {
     return this.activeTabId;
+  }
+
+  attachWindow(window) {
+    this.window = window;
   }
 
   webContents(tabId) {
@@ -188,6 +199,7 @@ class BrowserTabs {
   }
 
   register(tabId, view) {
+    if (!this.window || this.window.isDestroyed()) throw new Error("The browser window is not open.");
     view.setBackgroundColor("#ffffff");
     this.views.set(tabId, view);
     this.window.contentView.addChildView(view);

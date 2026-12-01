@@ -160,23 +160,8 @@ export function EmbeddedBrowser({ active, onClose }: { active: boolean; onClose:
 
   return (
     <div style={{ display: "flex", flexDirection: "column", position: "relative", width: "100%", height: "100%", minHeight: 0 }}>
-      <div style={{ display: "flex", alignItems: "stretch", gap: 4, flexShrink: 0, padding: "5px 8px 0", borderBottom: "1px solid var(--border)", background: "var(--bg-panel)", overflowX: "auto" }}>
-        {browserState.tabs.map((tab) => {
-          const selected = tab.id === browserState.activeTabId;
-          const label = tab.title || tab.url || t("browser.newTab");
-          return (
-            <div key={tab.id} style={{ display: "flex", alignItems: "center", minWidth: 80, maxWidth: 210, flex: "0 1 190px", border: "1px solid var(--border)", borderBottom: selected ? "1px solid var(--bg)" : "1px solid var(--border)", borderRadius: "7px 7px 0 0", background: selected ? "var(--bg)" : "transparent", marginBottom: -1 }}>
-              <button type="button" onClick={() => void bridge?.selectTab(tab.id)} title={label} aria-label={label} aria-current={selected ? "page" : undefined} style={{ flex: 1, minWidth: 0, height: 32, padding: "0 8px", border: 0, background: "transparent", color: selected ? "var(--text)" : "var(--text-muted)", textAlign: "left", textOverflow: "ellipsis", whiteSpace: "nowrap", overflow: "hidden", font: "inherit", fontSize: 12, cursor: "pointer" }}>
-                {tab.loading ? "◌ " : ""}{label}
-              </button>
-              <button type="button" onClick={() => void bridge?.closeTab(tab.id)} title={t("browser.closeTab")} aria-label={`${t("browser.closeTab")}: ${label}`} style={{ width: 25, height: 25, marginRight: 3, border: 0, borderRadius: 5, background: "transparent", color: "var(--text-muted)", fontSize: 15, cursor: "pointer", flexShrink: 0 }}>×</button>
-            </div>
-          );
-        })}
-        <button type="button" onClick={() => void bridge?.newTab()} title={t("browser.newTab")} aria-label={t("browser.newTab")} style={{ width: 32, height: 32, flexShrink: 0, border: "1px solid transparent", borderRadius: 7, background: "transparent", color: "var(--text-muted)", fontSize: 20, cursor: "pointer" }}>+</button>
-      </div>
       {extensionsOpen && (
-        <div role="menu" aria-label={t("browser.extensions")} style={{ position: "absolute", zIndex: 10, top: 89, right: 50, width: 270, maxWidth: "calc(100% - 16px)", padding: 8, border: "1px solid var(--border)", borderRadius: 10, background: "var(--bg-panel)", boxShadow: "0 8px 28px rgba(0,0,0,.18)" }}>
+        <div role="menu" aria-label={t("browser.extensions")} style={{ position: "absolute", zIndex: 10, top: 48, right: 50, width: 270, maxWidth: "calc(100% - 16px)", padding: 8, border: "1px solid var(--border)", borderRadius: 10, background: "var(--bg-panel)", boxShadow: "0 8px 28px rgba(0,0,0,.18)" }}>
           {browserState.extensions.length === 0 ? <div style={{ padding: 8, color: "var(--text-muted)", fontSize: 12 }}>{t("browser.noExtensions")}</div> : null}
           {browserState.extensions.map((extension) => (
             <div key={extension.id} style={{ display: "flex", gap: 6, alignItems: "center", padding: "3px 2px" }}>
@@ -248,6 +233,39 @@ export function EmbeddedBrowser({ active, onClose }: { active: boolean; onClose:
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+export function BrowserTabStrip() {
+  const [browserState, setBrowserState] = useState(EMPTY_STATE);
+  const { t } = useI18n();
+
+  useEffect(() => {
+    const browser = window.piWebDesktop?.browser;
+    if (!browser) return;
+    const unsubscribe = browser.onState(setBrowserState);
+    void browser.getState().then(setBrowserState).catch(() => undefined);
+    return unsubscribe;
+  }, []);
+
+  const bridge = typeof window === "undefined" ? undefined : window.piWebDesktop?.browser;
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 4, width: "100%", height: "100%", minWidth: 0, padding: "0 6px", overflowX: "auto", scrollbarWidth: "none" }}>
+      {browserState.tabs.map((tab) => {
+        const selected = tab.id === browserState.activeTabId;
+        const label = tab.title || tab.url || t("browser.newTab");
+        return (
+          <div key={tab.id} style={{ display: "flex", alignItems: "center", minWidth: 72, maxWidth: 210, flex: "0 1 190px", height: 30, border: "1px solid var(--border)", borderRadius: 7, background: selected ? "var(--bg)" : "transparent" }}>
+            <button type="button" onClick={() => void bridge?.selectTab(tab.id)} title={label} aria-label={label} aria-current={selected ? "page" : undefined} style={{ flex: 1, minWidth: 0, height: "100%", padding: "0 7px", border: 0, background: "transparent", color: selected ? "var(--text)" : "var(--text-muted)", textAlign: "left", textOverflow: "ellipsis", whiteSpace: "nowrap", overflow: "hidden", font: "inherit", fontSize: 12, cursor: "pointer" }}>
+              {tab.loading ? "◌ " : ""}{label}
+            </button>
+            <button type="button" onClick={() => void bridge?.closeTab(tab.id)} title={t("browser.closeTab")} aria-label={`${t("browser.closeTab")}: ${label}`} style={{ width: 23, height: 23, marginRight: 2, border: 0, borderRadius: 5, background: "transparent", color: "var(--text-muted)", fontSize: 14, cursor: "pointer", flexShrink: 0 }}>×</button>
+          </div>
+        );
+      })}
+      <button type="button" onClick={() => void bridge?.newTab()} title={t("browser.newTab")} aria-label={t("browser.newTab")} style={{ width: 30, height: 30, flexShrink: 0, border: 0, borderRadius: 6, background: "transparent", color: "var(--text-muted)", fontSize: 20, cursor: "pointer" }}>+</button>
     </div>
   );
 }

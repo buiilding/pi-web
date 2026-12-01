@@ -253,6 +253,7 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
+  browserTabs?.attachWindow(mainWindow);
 
   const appOrigin = new URL(serverUrl).origin;
   registerBrowserIpc(appOrigin);
@@ -268,7 +269,7 @@ function createWindow() {
   });
   mainWindow.on("closed", () => {
     browserTabs?.destroyAll();
-    browserTabs = undefined;
+    browserTabs?.attachWindow(null);
     mainWindow = undefined;
   });
   void mainWindow.loadURL(serverUrl);
