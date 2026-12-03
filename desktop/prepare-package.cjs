@@ -22,9 +22,6 @@ fs.copyFileSync(
 
 const desktopNodeModules = path.join(root, "desktop/app/node_modules");
 fs.rmSync(desktopNodeModules, { recursive: true, force: true });
-for (const moduleName of ["electron-chrome-extensions", "debug", "ms"]) {
-  fs.cpSync(path.join(root, "node_modules", moduleName), path.join(desktopNodeModules, moduleName), { recursive: true });
-}
 
 const nodeModulesDir = path.join(standaloneDir, "node_modules");
 const serverModulesDir = path.join(standaloneDir, "server-modules");

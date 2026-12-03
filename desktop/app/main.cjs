@@ -1,10 +1,9 @@
 "use strict";
 
-const { app, BrowserWindow, dialog, ipcMain, shell, utilityProcess } = require("electron");
+const { app, BrowserWindow, dialog, shell, utilityProcess } = require("electron");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
-const { BrowserTabs } = require("./browser-tabs.cjs");
 
 const DEV_PORT = 30141;
 const PLAYWRIGHT_CDP_PORT = "9222";
@@ -21,8 +20,6 @@ let serverProcess;
 let serverUrl;
 let ownsServerProcess = false;
 let serverLogs = "";
-let browserTabs;
-let browserIpcRegistered = false;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -250,13 +247,9 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      preload: path.join(__dirname, "preload.cjs"),
     },
   });
-  browserTabs?.attachWindow(mainWindow);
-
   const appOrigin = new URL(serverUrl).origin;
-  registerBrowserIpc(appOrigin);
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     openExternal(url, appOrigin);
     return { action: "deny" };
@@ -268,184 +261,9 @@ function createWindow() {
     }
   });
   mainWindow.on("closed", () => {
-    browserTabs?.destroyAll();
-    browserTabs?.attachWindow(null);
     mainWindow = undefined;
   });
   void mainWindow.loadURL(serverUrl);
-}
-
-function registerBrowserIpc(appOrigin) {
-  if (browserIpcRegistered) return;
-  browserIpcRegistered = true;
-
-  const assertTrustedRenderer = (event) => {
-    let senderOrigin;
-    try {
-      senderOrigin = new URL(event.senderFrame?.url ?? "").origin;
-    } catch {
-      senderOrigin = "";
-    }
-    if (!mainWindow || event.sender !== mainWindow.webContents || senderOrigin !== appOrigin) {
-      throw new Error("Browser controls are only available to the Pi Web window.");
-    }
-  };
-
-  ipcMain.handle("pi-web-browser:set-bounds", async (event, bounds) => {
-    assertTrustedRenderer(event);
-    if (bounds == null) {
-      browserTabs?.setBounds(null);
-      return;
-    }
-    if (!isBrowserBounds(bounds)) throw new Error("Invalid browser pane bounds.");
-
-    const [contentWidth, contentHeight] = mainWindow.getContentSize();
-    const x = Math.max(0, Math.min(contentWidth, Math.floor(bounds.x)));
-    const y = Math.max(0, Math.min(contentHeight, Math.floor(bounds.y)));
-    const width = Math.max(0, Math.min(contentWidth - x, Math.floor(bounds.width)));
-    const height = Math.max(0, Math.min(contentHeight - y, Math.floor(bounds.height)));
-    const browserBounds = { x, y, width, height };
-    if (width <= 0 || height <= 0) {
-      browserTabs?.setBounds(browserBounds);
-      return;
-    }
-    await ensureBrowserTabs().setBounds(browserBounds);
-  });
-
-  ipcMain.handle("pi-web-browser:get-state", (event) => {
-    assertTrustedRenderer(event);
-    return browserTabs?.state() ?? emptyBrowserState();
-  });
-
-  ipcMain.handle("pi-web-browser:navigate", async (event, address) => {
-    assertTrustedRenderer(event);
-    const url = normalizeBrowserAddress(address);
-    const tabs = ensureBrowserTabs();
-    await tabs.ready;
-    const tabId = tabs.activeId() ?? tabs.create("about:blank");
-    await tabs.navigate(tabId, url);
-  });
-
-  ipcMain.handle("pi-web-browser:new-tab", async (event) => {
-    assertTrustedRenderer(event);
-    const tabs = ensureBrowserTabs();
-    await tabs.ready;
-    tabs.create("https://www.google.com/");
-    return tabs.state();
-  });
-
-  ipcMain.handle("pi-web-browser:select-tab", (event, tabId) => {
-    assertTrustedRenderer(event);
-    browserTabs?.activate(tabId);
-    return browserTabs?.state() ?? emptyBrowserState();
-  });
-
-  ipcMain.handle("pi-web-browser:close-tab", (event, tabId) => {
-    assertTrustedRenderer(event);
-    browserTabs?.close(tabId);
-    return browserTabs?.state() ?? emptyBrowserState();
-  });
-
-  ipcMain.handle("pi-web-browser:back", (event) => {
-    assertTrustedRenderer(event);
-    const tabs = ensureBrowserTabs();
-    tabs.back(tabs.activeId());
-  });
-
-  ipcMain.handle("pi-web-browser:forward", (event) => {
-    assertTrustedRenderer(event);
-    const tabs = ensureBrowserTabs();
-    tabs.forward(tabs.activeId());
-  });
-
-  ipcMain.handle("pi-web-browser:reload", (event) => {
-    assertTrustedRenderer(event);
-    const tabs = ensureBrowserTabs();
-    tabs.reload(tabs.activeId());
-  });
-
-  ipcMain.handle("pi-web-browser:install-extension", async (event) => {
-    assertTrustedRenderer(event);
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: "Load unpacked extension",
-      buttonLabel: "Load extension",
-      properties: ["openDirectory"],
-    });
-    if (result.canceled || !result.filePaths[0]) return ensureBrowserTabs().state();
-    const tabs = ensureBrowserTabs();
-    await tabs.ready;
-    await tabs.installExtension(result.filePaths[0]);
-    return tabs.state();
-  });
-
-  ipcMain.handle("pi-web-browser:remove-extension", (event, extensionId) => {
-    assertTrustedRenderer(event);
-    if (typeof extensionId !== "string" || extensionId.length > 128) throw new Error("Invalid extension id.");
-    browserTabs?.removeExtension(extensionId);
-    return browserTabs?.state() ?? emptyBrowserState();
-  });
-
-  ipcMain.handle("pi-web-browser:open-extension", async (event, extensionId, anchor) => {
-    assertTrustedRenderer(event);
-    if (typeof extensionId !== "string" || extensionId.length > 128 || !isBrowserBounds(anchor)) {
-      throw new Error("Invalid extension action.");
-    }
-    const tabs = ensureBrowserTabs();
-    await tabs.ready;
-    tabs.openExtension(extensionId, {
-      x: Math.floor(anchor.x),
-      y: Math.floor(anchor.y),
-      width: Math.floor(anchor.width),
-      height: Math.floor(anchor.height),
-    });
-  });
-}
-
-function ensureBrowserTabs() {
-  if (!browserTabs) {
-    browserTabs = new BrowserTabs(mainWindow, (state) => {
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("pi-web-browser:state", state);
-    });
-  }
-  return browserTabs;
-}
-
-function emptyBrowserState() {
-  return { tabs: [], extensions: [], activeTabId: "", url: "", title: "", loading: false, canGoBack: false, canGoForward: false };
-}
-
-function isBrowserBounds(bounds) {
-  return bounds && typeof bounds === "object" &&
-    [bounds.x, bounds.y, bounds.width, bounds.height].every((value) => Number.isFinite(value));
-}
-
-function isHttpUrl(rawUrl) {
-  try {
-    return ["http:", "https:"].includes(new URL(rawUrl).protocol);
-  } catch {
-    return false;
-  }
-}
-
-function normalizeBrowserAddress(rawAddress) {
-  const address = typeof rawAddress === "string" ? rawAddress.trim() : "";
-  if (!address) throw new Error("Enter a web address or search phrase.");
-
-  let candidate = address;
-  if (/^[a-z][a-z\d+.-]*:/i.test(address) && !/^https?:/i.test(address)) {
-    throw new Error("Only web addresses starting with http:// or https:// are supported.");
-  }
-  if (!/^https?:\/\//i.test(address)) {
-    const looksLikeHost = !/\s/.test(address) &&
-      /^(localhost|(?:[\w-]+\.)+[a-z\d-]{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:[/?#].*)?$/i.test(address);
-    candidate = looksLikeHost
-      ? `https://${address}`
-      : `https://www.google.com/search?q=${encodeURIComponent(address)}`;
-  }
-
-  const url = new URL(candidate);
-  if (!isHttpUrl(url.href)) throw new Error("Only web addresses starting with http:// or https:// are supported.");
-  return url.href;
 }
 
 function openExternal(rawUrl, appOrigin) {
