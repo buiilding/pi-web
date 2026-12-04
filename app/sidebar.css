@@ -1114,6 +1114,10 @@ a.session-tree-main {
   height: var(--top-bar-height);
 }
 
+.sidebar-utilities-row > .sidebar-search-toggle:first-child {
+  border-left: 1px solid var(--border);
+}
+
 /* The chat bar's cells: a 2px line on top that takes the accent when the
    cell is the one chosen (a tab, the open search). */
 .sidebar-tab,
@@ -1199,21 +1203,23 @@ a.session-tree-main {
 }
 
 /* With the files below the sessions there is no tab to choose: the brand
-   stands where the tabs were (PiWebTitle), the panel's typographic anchor,
-   as on the old sidebar. Not a cell: no box, no line on its right; its text
-   in the chevron column (6px in plus a header toggle's 5px). A click shows
-   the versions in the accent for a few seconds. The name is never cut; on a
+   stands where the tabs were (PiWebTitle), the panel's typographic anchor.
+   Its right rule separates the name from the header's flexible space. A click
+   shows the versions in the accent for a few seconds. The name is never cut; on a
    row too narrow for the versions they take the sidebar's meta size
    (data-fit 2), and narrower they push Sort by date past the edge for the few
    seconds they show. */
 .sidebar-brand {
+  display: flex;
   flex: none;
-  align-self: center;
+  align-self: stretch;
+  align-items: center;
   min-width: 6ch;
   margin: 0 0 0 7px;
-  padding: 2px 4px;
+  padding: 2px 12px 2px 4px;
   border: 0;
-  border-radius: 6px;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
   background: transparent;
   color: var(--text);
   font-family: var(--font-mono);
@@ -1242,6 +1248,26 @@ a.session-tree-main {
 .sidebar-header-spacer {
   flex: 1;
   min-width: 0;
+}
+
+.sidebar-collapse-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--top-bar-height);
+  height: var(--top-bar-height);
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.sidebar-collapse-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 .sidebar-new-button {
@@ -1285,6 +1311,7 @@ a.session-tree-main {
 }
 
 .sidebar-new-button:focus-visible,
+.sidebar-collapse-toggle:focus-visible,
 .sidebar-search-toggle:focus-visible,
 .sidebar-tab:focus-visible,
 .sidebar-archive-back:focus-visible,

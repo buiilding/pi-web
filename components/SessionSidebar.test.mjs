@@ -144,11 +144,11 @@ test("only Shift skips the session deletion confirmation", () => {
 test("on a desktop the files sit below the sessions by default, both in view", () => {
   // The server renders the default placement on a desktop (useFilesPlacement
   // and useIsMobile's server snapshots): the stacked layout.
-  const html = render({ selectedCwd: "/work/alpha", onOpenTerminal: noop });
+  const html = render({ selectedCwd: "/work/alpha", onOpenTerminal: noop, onSidebarToggle: noop });
   assert.match(html, /^<div class="session-sidebar is-files-below" style="--sidebar-files-height:320px">/);
-  // The brand leads; New Conversation shares a compact row with Search and
-  // History, which sit to its right.
-  assert.match(html, /<div class="sidebar-header"><button type="button" class="sidebar-brand" aria-label="WindieOS, versions: web [^",]+, pi [^",]+">WindieOS<\/button><span class="sidebar-header-spacer"><\/span><\/div>/);
+  // The brand and desktop collapse control share the top row. New Conversation
+  // shares a compact row with Search and History, which sit to its right.
+  assert.match(html, /<div class="sidebar-header"><button type="button" class="sidebar-brand" aria-label="WindieOS, versions: web [^",]+, pi [^",]+">WindieOS<\/button><span class="sidebar-header-spacer"><\/span><button type="button" class="sidebar-collapse-toggle"[^>]*title="Hide sidebar" aria-label="Hide sidebar">/);
   assert.match(html, /<div class="sidebar-new-conversation-row"><button type="button" class="sidebar-new-button"[^>]*>[\s\S]*?<span class="sidebar-new-label">New Conversation<\/span><\/button><div class="sidebar-utilities-row"><button type="button" title="Search conversations" aria-label="Search conversations" aria-expanded="false" aria-controls="session-search-input" class="sidebar-search-toggle">[\s\S]*?<button type="button" class="sidebar-search-toggle sidebar-list-mode-toggle"[\s\S]*?<\/button><\/div><\/div>/);
   assert.doesNotMatch(html, /role="tablist"|role="tab"|role="tabpanel"|View options|sidebar-title/);
   // Two regions, both shown: the sessions, the separator, the files.
