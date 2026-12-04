@@ -71,6 +71,7 @@ import { createSubagentController, getLiveSubagentStatus, hasUnsettledSubagentRu
 import { isBuiltInSubagentsEnabled } from "./subagent-settings";
 import { resolveShellTools } from "./powershell-settings";
 import { CHAT_ONLY_RESOURCE_LOADER_OPTIONS, contextFilesSystemPrompt } from "./chat-only";
+import { readCustomInstructions } from "./custom-instructions";
 import { createExactSystemPromptExtension } from "./exact-system-prompt";
 import { createPiWebBuiltinExtensions, createSubagentCodemodeExtension, createSubagentMcpExtensions } from "./builtin-extensions";
 import type { McpHost } from "./mcp-host";
@@ -4052,8 +4053,19 @@ export async function startRpcSession(
             }),
           }
         : chatOnly
-          ? { ...CHAT_ONLY_RESOURCE_LOADER_OPTIONS, extensionFactories: [exactSystemPromptExtension] }
+          ? {
+              ...CHAT_ONLY_RESOURCE_LOADER_OPTIONS,
+              appendSystemPromptOverride: () => {
+                const instructions = readCustomInstructions(agentDir);
+                return instructions ? [instructions] : [];
+              },
+              extensionFactories: [exactSystemPromptExtension],
+            }
         : {
+            appendSystemPromptOverride: (base) => {
+              const instructions = readCustomInstructions(agentDir);
+              return instructions ? [...base, instructions] : base;
+            },
             extensionFactories: [
               llamaCppExtension,
               ...(builtins?.extensions ?? []),
@@ -4195,7 +4207,10 @@ export async function startRpcSession(
     const exactSystemPrompt = subagentResources
       ? skillsBinding!.getExactSystemPrompt
       : chatOnly
-        ? () => contextFilesSystemPrompt(inner.resourceLoader.getAgentsFiles().agentsFiles)
+        ? () => contextFilesSystemPrompt(
+            inner.resourceLoader.getAgentsFiles().agentsFiles,
+            inner.resourceLoader.getAppendSystemPrompt(),
+          )
         : undefined;
     exactSystemPromptRef.current = exactSystemPrompt;
     const mcpHost = builtins?.mcpHost ?? subagentMcp?.mcpHost;

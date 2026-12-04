@@ -2,6 +2,7 @@ import { getBrowserStorage } from "./browser-storage";
 
 export const SETTINGS_SECTION_VALUES = [
   "general",
+  "personalization",
   "models",
   "skills",
   "agents",

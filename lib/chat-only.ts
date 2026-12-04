@@ -17,7 +17,14 @@ export const CHAT_ONLY_RESOURCE_LOADER_OPTIONS = {
   appendSystemPromptOverride: () => [],
 };
 
-/** Preserve Pi's discovery order and include only the context-file contents. */
-export function contextFilesSystemPrompt(files: readonly ContextFileContent[]): string {
-  return files.map((file) => file.content).join("\n\n");
+/** Preserve context-file order and include the global custom instructions as Pi's addendum. */
+export function contextFilesSystemPrompt(
+  files: readonly ContextFileContent[],
+  addendum: readonly string[] = [],
+): string {
+  const context = files.map((file) => file.content).join("\n\n");
+  const customInstructions = addendum.filter((text) => text.trim()).join("\n\n");
+  const sections = [context];
+  if (customInstructions) sections.push(`<addendum>\n${customInstructions}\n</addendum>`);
+  return sections.filter(Boolean).join("\n\n");
 }
