@@ -248,9 +248,9 @@ export function AppShell() {
   const [newSessionDraftId, setNewSessionDraftId] = useState("initial");
   const activeNewSessionDraftKeyRef = useRef<string | null>(null);
   // The bar above a fresh composer (NewSessionContextBar): the sidebar reports
-  // what it shows and carries out its moves, which remount the composer. Its
-  // model and reasoning picks, as it last reported them, go along with the
-  // draft to the composer that replaces it, which takes them once.
+  // what it shows and carries out its moves, which remount the composer. The
+  // selected session's model and reasoning picks (or a fresh composer's picks)
+  // go to the new composer as its initial choices.
   const sidebarControlRef = useRef<SessionSidebarControl | null>(null);
   const [sidebarNewSessionContext, setSidebarNewSessionContext] = useState<NewSessionContext | null>(null);
   // The bar's last move until the sidebar reports that cwd (a commit later),
@@ -1126,6 +1126,8 @@ export function AppShell() {
       const input = chatInputRef.current;
       if (input) input.rekeyDraft(activeDraftKey, draftKey);
       else rekeyDraft(activeDraftKey, draftKey);
+      setCarriedNewSessionChoices(newSessionChoicesRef.current);
+    } else if (selectedSession) {
       setCarriedNewSessionChoices(newSessionChoicesRef.current);
     } else if (activeDraftKey && activeDraftCwd && activeDraftCwd !== cwd) {
       rekeyDraft(activeDraftKey, parkedNewSessionDraftKey(activeDraftCwd));

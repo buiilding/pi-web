@@ -264,7 +264,7 @@ export interface UseAgentSessionOptions {
   deferInitialScroll?: boolean;
   /** A fresh composer's model and reasoning picks to start with: the composer it replaces had them. */
   initialNewSessionChoices?: NewSessionChoices | null;
-  /** A fresh composer reports its own model and reasoning picks, on mount and as they change. */
+  /** Reports choices before paint so + New can read the selected session's latest values. */
   onNewSessionChoicesChange?: (choices: NewSessionChoices) => void;
   /** The page's translator, for the notices the hook writes itself. */
   t: (key: string, params?: TranslationParams) => string;
@@ -274,10 +274,10 @@ export type ThinkingLevelOption = "auto" | "off" | "minimal" | "low" | "medium" 
 type ConcreteThinkingLevel = Exclude<ThinkingLevelOption, "auto">;
 
 /**
- * What a fresh composer was told to use instead of the automatic choice. The
- * bar above it moves the composer to another folder by remounting it; these
- * go along with the draft. (The tool preset needs no carrying: a pick is the
- * browser's preference, which every fresh composer starts from.)
+ * Model and reasoning choices carried into a fresh composer, either from the
+ * selected session or from another fresh composer moved to a different folder.
+ * (The tool preset needs no carrying: a pick is the browser's preference,
+ * which every fresh composer starts from.)
  */
 export interface NewSessionChoices {
   model: { provider: string; modelId: string } | null;
@@ -465,7 +465,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
     session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
     modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
-    onOpenSettings, onDebugSnapshotReaderChange,
+    onOpenSettings, onDebugSnapshotReaderChange, onNewSessionChoicesChange,
   } = opts;
 
   const isNew = session === null && newSessionCwd !== null;
@@ -710,11 +710,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setToolPresetState(getPreferredToolPreset());
   }, [existingSessionId, isNew, setToolPresetState]);
 
-  const onNewSessionChoicesChange = opts.onNewSessionChoicesChange;
-  useEffect(() => {
-    if (isNew) onNewSessionChoicesChange?.({ model: newSessionModel, thinkingLevel: newSessionThinkingLevel });
-  }, [isNew, newSessionModel, newSessionThinkingLevel, onNewSessionChoicesChange]);
-
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     const container = scrollContainerRef.current;
     if (!container) return;
@@ -740,6 +735,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     ? (newSessionThinkingLevel ?? newSessionDefaultThinkingLevel)
     : currentThinkingLevel ?? (data?.context.messages.length === 0 ? newSessionDefaultThinkingLevel : null);
   const composerDraftKey = session?.id ?? newSessionDraftKey ?? undefined;
+
+  useLayoutEffect(() => {
+    onNewSessionChoicesChange?.(isNew
+      ? { model: newSessionModel, thinkingLevel: newSessionThinkingLevel }
+      : { model: currentModel, thinkingLevel: currentThinkingLevel ?? null });
+  }, [currentModel, currentThinkingLevel, isNew, newSessionModel, newSessionThinkingLevel, onNewSessionChoicesChange]);
 
   const syncLiveModel = useCallback((state?: AgentStateResponse) => {
     setLiveModel(state?.model
