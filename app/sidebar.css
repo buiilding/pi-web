@@ -1078,8 +1078,8 @@ a.session-tree-main {
   }
 }
 
-/* The utility row aligns with the chat's top bar. The main create action
-   sits in a separate row below it. */
+/* The brand or view tabs occupy the top row. Search/history utilities and
+   the primary create action each get their own compact row below. */
 .sidebar-header {
   display: flex;
   flex: none;
@@ -1105,6 +1105,13 @@ a.session-tree-main {
 
 .sidebar-tabs-list + .sidebar-header-spacer {
   display: none;
+}
+
+.sidebar-utilities-row {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  height: var(--top-bar-height);
 }
 
 /* The chat bar's cells: a 2px line on top that takes the accent when the
@@ -1133,15 +1140,19 @@ a.session-tree-main {
   border-right: 1px solid var(--border);
 }
 
-/* New Conversation keeps the original toolbar button styling in its own
-   full-width row. The row's only border is its separator below. */
+/* New Conversation and the utility icons share one compact row. The row's
+   only border is its separator below. */
 .sidebar-new-conversation-row {
+  display: flex;
   flex: none;
+  align-items: stretch;
   border-bottom: 1px solid var(--border);
 }
 
 .sidebar-new-conversation-row .sidebar-new-button {
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
   height: var(--top-bar-height);
   justify-content: flex-start;
   margin: 0;

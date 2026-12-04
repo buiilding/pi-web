@@ -2683,8 +2683,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           onSelect={(path) => void commitCustomPath(path)}
         />
       )}
-      {/* The top row holds the brand or view tabs and utility controls. The
-          primary New Conversation action sits on its own full-width row below. */}
+      {/* The brand or view tabs lead. Search and history share the New
+          Conversation row, aligned to its right. */}
       <div ref={headerRef} className="sidebar-header">
         {stacked && <PiWebTitle onWidthChange={fitHeader} />}
         {!stacked && (
@@ -2724,41 +2724,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           </div>
         )}
         <span className="sidebar-header-spacer" />
-        <button
-          ref={searchButtonRef}
-          type="button"
-          onClick={() => {
-            // The search of the tab in view: the files tab's searches its
-            // files; without a folder there, it opens the sessions tab's.
-            if (searchesFiles) {
-              setFileSearchOpen((open) => !open);
-              return;
-            }
-            if (!sessionsShown) {
-              switchTab("sessions");
-              setSessionSearchOpen(true);
-              return;
-            }
-            setSessionSearchOpen((open) => !open);
-          }}
-          title={searchesFiles ? t("sidebar.searchFiles") : t("sidebar.toggleSessionSearch")}
-          aria-label={searchesFiles ? t("sidebar.searchFiles") : t("sidebar.toggleSessionSearch")}
-          aria-expanded={searchesFiles ? fileSearchOpen : sessionSearchOpen}
-          aria-controls={searchesFiles ? "file-search-input" : "session-search-input"}
-          className={`sidebar-search-toggle${(searchesFiles ? fileSearchOpen : sessionSearchOpen) ? " is-active" : ""}`}
-        >
-          <SearchIcon size={16} />
-        </button>
-        <button
-          type="button"
-          className={`sidebar-search-toggle sidebar-list-mode-toggle${listModePressed ? " is-active" : ""}`}
-          aria-pressed={listModePressed}
-          aria-label={t("sidebar.listRecent")}
-          title={t("sidebar.listRecent")}
-          onClick={handleToggleListMode}
-        >
-          <ClockIcon size={15} />
-        </button>
       </div>
       <div className="sidebar-new-conversation-row">
         <button
@@ -2773,6 +2738,43 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           <PlusIcon size={12} />
           <span className="sidebar-new-label">{t("sidebar.newConversation")}</span>
         </button>
+        <div className="sidebar-utilities-row">
+          <button
+            ref={searchButtonRef}
+            type="button"
+            onClick={() => {
+              // The search of the tab in view: the files tab's searches its
+              // files; without a folder there, it opens the sessions tab's.
+              if (searchesFiles) {
+                setFileSearchOpen((open) => !open);
+                return;
+              }
+              if (!sessionsShown) {
+                switchTab("sessions");
+                setSessionSearchOpen(true);
+                return;
+              }
+              setSessionSearchOpen((open) => !open);
+            }}
+            title={searchesFiles ? t("sidebar.searchFiles") : t("sidebar.toggleSessionSearch")}
+            aria-label={searchesFiles ? t("sidebar.searchFiles") : t("sidebar.toggleSessionSearch")}
+            aria-expanded={searchesFiles ? fileSearchOpen : sessionSearchOpen}
+            aria-controls={searchesFiles ? "file-search-input" : "session-search-input"}
+            className={`sidebar-search-toggle${(searchesFiles ? fileSearchOpen : sessionSearchOpen) ? " is-active" : ""}`}
+          >
+            <SearchIcon size={16} />
+          </button>
+          <button
+            type="button"
+            className={`sidebar-search-toggle sidebar-list-mode-toggle${listModePressed ? " is-active" : ""}`}
+            aria-pressed={listModePressed}
+            aria-label={t("sidebar.listRecent")}
+            title={t("sidebar.listRecent")}
+            onClick={handleToggleListMode}
+          >
+            <ClockIcon size={15} />
+          </button>
+        </div>
       </div>
 
       {/* Sessions: every project's sessions, or the archive. A tab's panel,
