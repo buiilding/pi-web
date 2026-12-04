@@ -241,7 +241,7 @@ function createWindow() {
     height: 940,
     minWidth: 800,
     minHeight: 600,
-    title: "Pi Web",
+    title: "WindieOS",
     backgroundColor: "#1a1a1a",
     webPreferences: {
       contextIsolation: true,

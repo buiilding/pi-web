@@ -110,7 +110,7 @@
   },
   "build": {
     "appId": "works.earendil.piweb",
-    "productName": "Pi Web",
+    "productName": "WindieOS",
     "electronVersion": "45.5.0",
     "directories": {
       "app": "desktop/app",

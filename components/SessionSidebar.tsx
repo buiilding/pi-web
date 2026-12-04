@@ -461,10 +461,9 @@ export function handOffDisabledKeyFocus(doc: FocusDocument, key: Element, fallba
 
 /**
  * How much of the toolbar row's labels fit (`data-fit`, app/sidebar.css):
- * all (0), New's + alone (1), then the tabs' icons alone, or below the
- * sessions the brand's versions in a smaller type (2): the brand itself is
- * never cut. Measured, not a fixed width, since the labels' widths change
- * with the language; on the row itself, before paint, again whenever it
+ * all (0), then the tabs' icons and the brand's smaller version text (2).
+ * The brand itself is never cut. Measured, not a fixed width, since the
+ * labels' widths change with the language; on the row itself, before paint, again whenever it
  * resizes or `labels` change. The returned fit is for what the row's size
  * does not show: the brand's text changing its width.
  */
@@ -472,7 +471,7 @@ function useHeaderFit(ref: RefObject<HTMLElement | null>, labels: string): () =>
   const fit = useCallback(() => {
     const header = ref.current;
     if (!header) return;
-    for (const level of ["0", "1", "2"]) {
+    for (const level of ["0", "2"]) {
       header.dataset.fit = level;
       if (header.scrollWidth <= header.clientWidth) return;
     }
@@ -2559,12 +2558,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // Sort by date is pressed while the recent list is in view: not on the
   // files tab, nor under the archive view.
   const listModePressed = listMode === "recent" && sessionsShown && !archiveView;
-  // What the toolbar row's widths depend on: New's label, and the tabs (the
-  // chosen tab's label is bolder, the files tab carries the count). The
-  // brand's text reports its own changes (fitHeader).
+  // What the toolbar row's widths depend on: the tabs (the chosen tab's label
+  // is bolder, the files tab carries the count). The brand's text reports its
+  // own changes (fitHeader).
   const fitHeader = useHeaderFit(headerRef, (stacked
-    ? ["below", t("sidebar.new")]
-    : ["tabs", t("sidebar.tabSessions"), t("sidebar.tabFiles"), t("sidebar.new"), explorerCwd && changesCount > 0 ? changesCount : "", sidebarTab]
+    ? ["below"]
+    : ["tabs", t("sidebar.tabSessions"), t("sidebar.tabFiles"), explorerCwd && changesCount > 0 ? changesCount : "", sidebarTab]
   ).join("\n"));
   const archivedCount = model.archivedCount;
 
@@ -2684,12 +2683,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           onSelect={(path) => void commitCustomPath(path)}
         />
       )}
-      {/* One toolbar row, in the cells of the chat's top bar beside it (its
-          line continues that bar's): Sessions | Files, then New and the
-          search of the tab in view, then Sort by date, always there. Only the two tabs are the tablist. With the files
-          below the sessions there is nothing to choose: the brand stands
-          there (the panel's anchor, the versions on a click), and the
-          search is the sessions'. */}
+      {/* The top row holds the brand or view tabs and utility controls. The
+          primary New Conversation action sits on its own full-width row below. */}
       <div ref={headerRef} className="sidebar-header">
         {stacked && <PiWebTitle onWidthChange={fitHeader} />}
         {!stacked && (
@@ -2730,18 +2725,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         )}
         <span className="sidebar-header-spacer" />
         <button
-          type="button"
-          className="sidebar-new-button"
-          onClick={(event) => handleNewSession(event.currentTarget)}
-          disabled={!newSessionCwd}
-          title={newSessionCwd
-            ? t(newSessionCwdGone ? "sidebar.newSessionFolderGone" : "sidebar.newSessionTitle", { path: newSessionCwd })
-            : t("sidebar.selectProject")}
-        >
-          <PlusIcon size={12} />
-          <span className="sidebar-new-label">{t("sidebar.new")}</span>
-        </button>
-        <button
           ref={searchButtonRef}
           type="button"
           onClick={() => {
@@ -2775,6 +2758,20 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           onClick={handleToggleListMode}
         >
           <ClockIcon size={15} />
+        </button>
+      </div>
+      <div className="sidebar-new-conversation-row">
+        <button
+          type="button"
+          className="sidebar-new-button"
+          onClick={(event) => handleNewSession(event.currentTarget)}
+          disabled={!newSessionCwd}
+          title={newSessionCwd
+            ? t(newSessionCwdGone ? "sidebar.newSessionFolderGone" : "sidebar.newSessionTitle", { path: newSessionCwd })
+            : t("sidebar.selectProject")}
+        >
+          <PlusIcon size={12} />
+          <span className="sidebar-new-label">{t("sidebar.newConversation")}</span>
         </button>
       </div>
 

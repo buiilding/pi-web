@@ -1078,9 +1078,8 @@ a.session-tree-main {
   }
 }
 
-/* One toolbar row in the cells of the chat's top bar beside it (AppShell):
-   36px with its line, as that bar is, so the two read as one bar. Each cell is divided on its
-   right; the search cell's right is the sidebar's own edge. */
+/* The utility row aligns with the chat's top bar. The main create action
+   sits in a separate row below it. */
 .sidebar-header {
   display: flex;
   flex: none;
@@ -1092,7 +1091,7 @@ a.session-tree-main {
 
 /* The tablist itself holds only the two tabs (ARIA allows nothing else in it).
    It takes the row's free space, shared by the two tabs as equal cells, so
-   no empty cell is left between the last tab and New. */
+   no empty cell is left between the last tab and the utility controls. */
 .sidebar-tabs-list {
   display: flex;
   flex: 1 0 auto;
@@ -1134,22 +1133,24 @@ a.session-tree-main {
   border-right: 1px solid var(--border);
 }
 
-/* After the brand, New closes its own left side, so New and the search read
-   as two cells, as the chat bar's right-end cell does: the brand is no
-   cell. Its -1px margin keeps New's footprint (and so the fit levels) what
-   it is without the line. */
-.sidebar-new-button {
-  margin-left: -1px;
-  border-left: 1px solid var(--border);
+/* New Conversation keeps the original toolbar button styling in its own
+   full-width row. The row's only border is its separator below. */
+.sidebar-new-conversation-row {
+  flex: none;
+  border-bottom: 1px solid var(--border);
 }
 
-/* In the tabs layout the tabs fill the row up to New, and the last tab's
-   right line is New's left side. A second line laid over it does not stay
-   on it: at a page zoom other than 100% the two snap to different device
-   pixels, and the line reads thicker than the others. */
-.sidebar-tabs-list ~ .sidebar-new-button {
-  margin-left: 0;
-  border-left: 0;
+.sidebar-new-conversation-row .sidebar-new-button {
+  width: 100%;
+  height: var(--top-bar-height);
+  justify-content: flex-start;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+}
+
+.sidebar-new-conversation-row .sidebar-new-button:disabled {
+  color: var(--text-dim);
 }
 
 .sidebar-tab-icon {
@@ -1190,12 +1191,10 @@ a.session-tree-main {
    stands where the tabs were (PiWebTitle), the panel's typographic anchor,
    as on the old sidebar. Not a cell: no box, no line on its right; its text
    in the chevron column (6px in plus a header toggle's 5px). A click shows
-   the versions in the accent for a few seconds. Never cut: New's label
-   gives way first, and on a row too narrow for the versions they take the
-   sidebar's meta size (data-fit 2, which only they reach: "Pi Web" fits
-   beside the three cells at the sidebar's 180px minimum; at 11px the
-   versions need 212px, and narrower they push Sort by date past the edge
-   for the few seconds they show). */
+   the versions in the accent for a few seconds. The name is never cut; on a
+   row too narrow for the versions they take the sidebar's meta size
+   (data-fit 2), and narrower they push Sort by date past the edge for the few
+   seconds they show. */
 .sidebar-brand {
   flex: none;
   align-self: center;
@@ -1254,15 +1253,8 @@ a.session-tree-main {
   cursor: not-allowed;
 }
 
-/* Where the labels do not fit (useHeaderFit measures them: their widths
-   change with the language): New keeps its + (data-fit 1), then the tabs
-   their icons, or the brand's versions take a smaller type (2). A hidden
-   label is still each one's name. */
-.sidebar-header[data-fit="1"] .sidebar-new-button,
-.sidebar-header[data-fit="2"] .sidebar-new-button {
-  width: var(--top-bar-height);
-  padding: 0;
-}
+/* Where tab labels do not fit, keep their icons and reduce the brand's
+   version display before allowing horizontal overflow. */
 
 .sidebar-header[data-fit="2"] .sidebar-tab {
   padding: 0 11px;
@@ -1272,8 +1264,6 @@ a.session-tree-main {
   font-size: 11px;
 }
 
-.sidebar-header[data-fit="1"] .sidebar-new-label,
-.sidebar-header[data-fit="2"] .sidebar-new-label,
 .sidebar-header[data-fit="2"] .sidebar-tab-label {
   position: absolute;
   width: 1px;
