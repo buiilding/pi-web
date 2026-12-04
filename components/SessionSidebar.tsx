@@ -1274,8 +1274,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     openFolderForNewSession((target) => startNewSessionInRef.current(target), opener);
   }, [openFolderForNewSession]);
 
-  // Header "+": a new session in the sidebar's current cwd (worktree).
-  // Ctrl+Alt+N calls it with no opener: focus goes back where it was.
+  // Ctrl+Alt+N starts in the sidebar's current cwd (worktree); without an
+  // opener, focus goes back where it was. New Conversation uses the default cwd.
   const handleNewSession = useCallback((opener?: HTMLElement) => {
     if (!newSessionCwd) return false;
     if (newSessionCwdGone) askFolderForNewSession(opener ?? focusedElement());
@@ -2744,11 +2744,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         <button
           type="button"
           className="sidebar-new-button"
-          onClick={(event) => handleNewSession(event.currentTarget)}
-          disabled={!newSessionCwd}
-          title={newSessionCwd
-            ? t(newSessionCwdGone ? "sidebar.newSessionFolderGone" : "sidebar.newSessionTitle", { path: newSessionCwd })
-            : t("sidebar.selectProject")}
+          onClick={() => openDefaultDirectoryForNewSession((target) => startNewSessionInRef.current(target))}
+          disabled={customPathValidating}
+          title={t("sidebar.useDefaultDirectory")}
         >
           <PlusIcon size={12} />
           <span className="sidebar-new-label">{t("sidebar.newConversation")}</span>

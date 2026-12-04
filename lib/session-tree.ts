@@ -72,7 +72,7 @@ export const PINNED_MORE_KEY = "pinned";
  * `name` is what the sidebar shows: the user's display name for the project
  * (`customName`, from its group menu's Rename…), else its folder's name.
  */
-export interface SidebarProject { key: string; root: string; name: string; customName: string | null; pinned: boolean; current: boolean }
+export interface SidebarProject { key: string; root: string; name: string; customName: string | null; pinned: boolean; current: boolean; defaultWorkspace?: boolean }
 export interface SidebarFamilyStatus { running: boolean; awaiting: boolean; unread: boolean; selected: boolean; transient: boolean }
 /** Where a session row is: the pinned section, its project's group, the recent list, the archive view. */
 export type SessionRowContext = "pinned" | "group" | "recent" | "archive";
@@ -306,6 +306,11 @@ function familyProjectKey(family: SessionFamily): string {
   return workspaceKeyOf(family.root);
 }
 
+/** Daily directories created for the default composer are storage locations, not sidebar projects. */
+function isDefaultCwd(cwd: string): boolean {
+  return /(?:^|[\\/])pi-cwd[\\/]\d{8}$/.test(cwd);
+}
+
 function familyProjectRoot(family: SessionFamily): string {
   return family.root.projectRoot ?? family.root.cwd;
 }
@@ -337,6 +342,7 @@ function createProjectResolver(
         ?? pinnedEntry?.root
         ?? key;
       const customName = storedProjectName(uiState, key) ?? null;
+      const defaultWorkspace = isDefaultCwd(root);
       const project: SidebarProject = {
         key,
         root,
@@ -344,6 +350,7 @@ function createProjectResolver(
         customName,
         pinned: pinnedEntry !== undefined,
         current,
+        defaultWorkspace,
       };
       projects.set(key, project);
       return project;
@@ -493,6 +500,8 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
 
   let archivedCount = 0;
   const pinnedFamilies: SessionFamily[] = [];
+  // Default-directory conversations are rendered as plain rows, without a project header.
+  const defaultFamilies: SessionFamily[] = [];
   // Live families outside the pinned section, newest first: the recent list's.
   const otherFamilies: SessionFamily[] = [];
   // Insertion order follows family activity (newest first).
@@ -508,10 +517,19 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     }
     resolver.noteFamily(family);
     const key = familyProjectKey(family);
+    const pinned = isFamilyPinned(family, uiState, runningIds);
+    if (isDefaultCwd(family.root.cwd)) {
+      if (pinned) pinnedFamilies.push(family);
+      else {
+        defaultFamilies.push(family);
+        otherFamilies.push(family);
+      }
+      continue;
+    }
     const activity = timeOf(family.latestModified);
     projectActivity.set(key, Math.max(projectActivity.get(key) ?? -Infinity, activity));
     if (!family.root.transient) savedKeys.add(key);
-    if (isFamilyPinned(family, uiState, runningIds)) {
+    if (pinned) {
       pinnedFamilies.push(family);
       continue;
     }
@@ -552,8 +570,10 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     seen.add(key);
     projectKeys.push(key);
   };
-  if (currentProject) addKey(currentProject.key);
-  for (const key of Object.keys(uiState.projects)) addKey(key);
+  if (currentProject && !isDefaultCwd(currentProject.root)) addKey(currentProject.key);
+  for (const [key, entry] of Object.entries(uiState.projects)) {
+    if (!isDefaultCwd(key) && !isDefaultCwd(entry.root)) addKey(key);
+  }
 
   const projects = projectKeys.map((key) => resolver.get(key));
   // A Map: a stored key such as "constructor" must not find a prototype member.
@@ -601,6 +621,14 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     return { rows, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
   }
 
+  defaultFamilies.sort((a, b) => compareDesc(timeOf(a.latestModified), timeOf(b.latestModified)));
+  for (const family of defaultFamilies) {
+    rows.push(sessionRow(family, "group", resolver.get(familyProjectKey(family)), input));
+  }
+  if (defaultFamilies.length > 0 && orderedProjects.length > 0) {
+    rows.push({ kind: "spacer", key: "group-spacer:default-cwd" });
+  }
+
   for (const [index, project] of orderedProjects.entries()) {
     // A gap between two groups, open or folded (#1338): headers right on the
     // rows above them read as one list.
@@ -624,7 +652,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
 
   // One spacer parts the groups from the footer, as one parts the pinned
   // section from them.
-  if (orderedProjects.length > 0) rows.push({ kind: "spacer", key: "footer-spacer" });
+  if (orderedProjects.length > 0 || defaultFamilies.length > 0) rows.push({ kind: "spacer", key: "footer-spacer" });
   rows.push({ kind: "footer-open", key: "footer-open" });
   if (archivedCount > 0) rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
 

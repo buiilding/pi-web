@@ -618,7 +618,7 @@ const SessionRowView = memo(function SessionRowView({
   const details = root.detailsPending ? "…" : t("sidebar.messagesCount", { count: root.messageCount });
   // Rows outside their project's group name it: the status dots take the
   // place of the name in the right column, so the tooltip says it too.
-  const projectPart = context === "pinned" || context === "recent" ? `${row.project.name} · ` : "";
+  const projectPart = (context === "pinned" || context === "recent") && !row.project.defaultWorkspace ? `${row.project.name} · ` : "";
   const tooltip = `${title}\n${projectPart}${details} · ${formatRelativeTime(root.modified, locale, nowDate)}${branch ? ` · ⑂ ${branch}` : ""}`;
 
   // The right column says the one thing worth knowing: awaiting input, else
@@ -645,7 +645,7 @@ const SessionRowView = memo(function SessionRowView({
     meta = <span className="session-tree-unread" role="img" aria-label={t("sidebar.newSessionActivity")} />;
     metaState = " is-unread";
     metaTitle = t("sidebar.newActivity");
-  } else if (context === "pinned" || context === "recent") {
+  } else if ((context === "pinned" || context === "recent") && !row.project.defaultWorkspace) {
     meta = <span className="session-tree-project">{row.project.name}</span>;
   } else {
     meta = formatShortRelativeTime(family.latestModified, locale, nowDate);
