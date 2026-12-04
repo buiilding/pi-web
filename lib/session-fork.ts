@@ -1,13 +1,14 @@
 import { randomBytes, randomUUID } from "crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "fs";
+import { dirname } from "path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { forkSessionName, sessionDisplayTitle } from "./session-fork-name";
 import { scanSessionFileInfo } from "./session-list-scanner";
 import { readSubagentRun } from "./subagents";
 import { SIDE_SESSION_NAME } from "./session-family";
+import { writeUnflushedSession } from "./session-file-write";
 import { createSessionToolSelectionEntry, readSessionToolSelection } from "./session-tool-selection";
 import { createSideBoundaryEntry, createSideMetadataEntry, readSideRelation, sideExecutableToolNames } from "./side-session";
-import type { SessionEntry } from "./types";
 
 /**
  * The sidebar's Fork: pi's `/clone` (a copy of the current branch, positioned
@@ -130,7 +131,7 @@ export function forkSessionIntoCwd(sourcePath: string, targetCwd: string): { ses
   if (sourceCwd && existsSync(sourceCwd)) {
     throw new SessionForkError("cwd-exists", `The session's folder still exists: ${sourceCwd}`);
   }
-  const entries = source.getEntries() as unknown as SessionEntry[];
+  const entries = source.getEntries();
   if (readSubagentRun(entries, "", sourcePath)) {
     throw new SessionForkError("subagent", "A subagent session cannot be forked");
   }
@@ -157,7 +158,9 @@ function copySessionBranch(
       ? new SessionForkError("unsaved", "This session has not been saved yet. Send a message before forking it.")
       : new SessionForkError("not_found", "Session not found");
   }
-  const manager = SessionManager.open(sourcePath);
+  // The copy goes beside the source, where its family is. Since pi 1.8, open()
+  // without a session directory files new sessions under the cwd's default one.
+  const manager = SessionManager.open(sourcePath, dirname(sourcePath));
   const leafId = live ? liveLeafId : manager.getLeafId();
   if (!leafId) throw new SessionForkError("empty", "Nothing to fork: the session has no messages");
   // The wrapper's leaf is an entry not written yet.
@@ -168,12 +171,12 @@ function copySessionBranch(
   const branch = manager.getBranch(leafId);
   // A copy carrying a subagent's metadata would be read as that subagent and
   // folded, out of sight, into its parent's family.
-  if (readSubagentRun(branch as unknown as SessionEntry[], "", sourcePath)) {
+  if (readSubagentRun(branch, "", sourcePath)) {
     throw new SessionForkError("subagent", "A subagent session cannot be forked");
   }
   // The same read for a side chat: forking it would leak its parent's context
   // into a visible session (ADR 0007; promote is the intended path).
-  if (readSideRelation(branch as unknown as SessionEntry[])) {
+  if (readSideRelation(branch)) {
     throw new SessionForkError("side", "A side chat cannot be forked");
   }
   if (!branch.some((entry) => entry.type === "message")) {
@@ -183,7 +186,7 @@ function copySessionBranch(
   // Read before createBranchedSession() repoints the instance to the copy.
   const name = nameFor(manager);
   const sourceSessionId = manager.getSessionId();
-  const toolSelection = readSessionToolSelection(manager.getEntries() as unknown as SessionEntry[]);
+  const toolSelection = readSessionToolSelection(manager.getEntries());
   const branchSystemMessages = collectBranchSystemMessages(branch);
   const path = manager.createBranchedSession(leafId);
   // Appended to the copy's file; a shell-only copy keeps it in memory until
@@ -192,11 +195,7 @@ function copySessionBranch(
   if (path && !existsSync(path)) {
     // pi writes the copy only once it has a user or assistant message; a
     // shell-only branch (pi-web keeps those sessions) is written here.
-    const header = manager.getHeader();
-    if (header) {
-      const content = [header, ...manager.getEntries()].map((entry) => JSON.stringify(entry)).join("\n") + "\n";
-      writeFileSync(path, content, { encoding: "utf8", flag: "wx" });
-    }
+    writeUnflushedSession(manager, path);
   }
   if (!path || !existsSync(path)) throw new Error("Failed to fork the session");
   return { sessionId: manager.getSessionId(), path, name, sourceSessionId, toolSelection, branchSystemMessages };

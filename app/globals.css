@@ -21,6 +21,9 @@
   --color-assistant-bg: var(--assistant-bg);
   --color-tool-bg: var(--tool-bg);
   --color-bg-subtle: var(--bg-subtle);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
   --font-mono-font: var(--font-mono);
 }
 
@@ -50,6 +53,28 @@
    keep the blue hairline (MessageView falls back to it). */
 [data-theme="light"] {
   --user-border: var(--border);
+}
+
+/* Status colors for text and borders: errors, warnings, successes. Each reads at
+   WCAG AA (4.5:1) on every theme's background and panel. Light themes take the
+   darker set; html.dark (every dark theme) the lighter one. Filled backgrounds
+   behind white text keep their own colors. */
+:root {
+  --danger: #b71c1c;
+  --warning: #9a4a00;
+  --success: #166534;
+}
+html.dark {
+  --danger: #ff8a8a;
+  --warning: #fbbf24;
+  --success: #4ade80;
+}
+
+/* A diff's changed lines (tool cards and the file viewer alike): a tint of the change's
+   color under the line, the line's mark and text in --success / --danger. */
+:root {
+  --diff-added-bg: rgba(34, 197, 94, 0.12);
+  --diff-removed-bg: rgba(248, 113, 113, 0.13);
 }
 
 html.dark,
@@ -287,6 +312,11 @@ html[data-theme="zenburn"],
   --assistant-bg: #3f3f3f;
   --tool-bg: #3a3a3a;
   --bg-subtle: rgba(220,220,204,0.04);
+  /* Its red+2, green+3 and orange: the dark themes' red falls under AA on a removed
+     diff line here, on a background lighter than theirs. */
+  --danger: #ecb3b3;
+  --success: #afd8af;
+  --warning: #dfaf8f;
 }
 
 /* WebKit reports dvh/innerHeight without the status-bar strip for installed
@@ -696,13 +726,13 @@ html.dark {
 .web-login-error {
   min-height: 17px;
   margin: 7px 4px 0;
-  color: #dc2626;
+  color: var(--danger);
   font-size: 11px;
   line-height: 17px;
 }
 
 html.dark .web-login-error {
-  color: #f87171;
+  color: var(--danger);
 }
 
 .web-login-form button {
@@ -2189,6 +2219,64 @@ pre, code {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+/* The file viewer's editor (ADR 0009): a plain textarea in the source view's type. */
+.file-text-editor {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  padding: 6px 12px 24px;
+  box-sizing: border-box;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: var(--font-mono-weight);
+  font-size: 13px;
+  line-height: 1.6;
+  tab-size: 4;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.file-text-editor.is-wrapped {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* iOS zooms into a field under 16px when it is focused. */
+@media (pointer: coarse) {
+  .file-text-editor {
+    font-size: 16px;
+  }
+}
+
+.file-editor-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--warning);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.file-editor-notice .file-viewer-mode-switch {
+  margin-left: auto;
+}
+
+.file-editor-notice .file-viewer-mode-button {
+  background: transparent;
+  color: var(--text-muted);
+}
+
 .file-viewer-load-more {
   position: absolute;
   z-index: 2;
@@ -2701,13 +2789,15 @@ pre, code {
   color: var(--text);
 }
 
-.file-viewer-icon-button:disabled {
+.file-viewer-icon-button:disabled,
+.file-viewer-icon-button[aria-disabled="true"] {
   color: var(--text-dim);
   cursor: not-allowed;
   opacity: 0.55;
 }
 
-.file-viewer-icon-button:disabled:hover {
+.file-viewer-icon-button:disabled:hover,
+.file-viewer-icon-button[aria-disabled="true"]:hover {
   background: transparent !important;
   color: var(--text-dim);
 }
