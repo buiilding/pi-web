@@ -1066,7 +1066,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         </div>
       )}
 
-      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <div
+        className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
+        style={{ paddingRight: !isMobile && !pendingScrollRestore && !isEmptyNew ? CHAT_MINIMAP_WIDTH : 0 }}
+      >
         {/* Inside the transcript's box, not the whole column: the shelf ends
             above the composer and scrolls there instead of covering it (#1780). */}
         <div
@@ -1405,7 +1408,21 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             </div>
           </div>
         </div>
-        {isMobile || pendingScrollRestore ? null : (
+        </>}
+      </div>
+
+      {!isMobile && !pendingScrollRestore && !isEmptyNew && (
+        <div
+          aria-hidden="false"
+          style={{
+            position: "absolute",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            width: CHAT_MINIMAP_WIDTH,
+            zIndex: 10,
+          }}
+        >
           <ChatMinimap
             messages={messages}
             getStreamingMessage={getStreamingMessage}
@@ -1415,9 +1432,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             turnsBefore={earlierTurnCount}
             turnAnchors={turnAnchors}
           />
-        )}
-        </>}
-      </div>
+        </div>
+      )}
 
       {quoteSelectionEnabled && (
         <QuoteSelectionPopover
