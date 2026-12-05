@@ -52,6 +52,7 @@ import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
 import { sidebarOpenAtBreakpoint, toggleSidebarOpen } from "@/lib/sidebar-open";
 import { forgetRequestedCwd } from "@/lib/forget-requested-cwd";
+import { isDefaultCwd } from "@/lib/default-cwd-shared";
 import { clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
 import { clearDraft, getDraft, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
@@ -235,6 +236,7 @@ export function AppShell() {
   }, [agentStripLocked]);
   // The temporary id distinguishes consecutive fresh composers in one cwd.
   const [newSessionCwd, setNewSessionCwd] = useState<string | null>(null);
+  const [newSessionPreserveWorkspace, setNewSessionPreserveWorkspace] = useState(false);
   const [newSessionDraftId, setNewSessionDraftId] = useState("initial");
   const activeNewSessionDraftKeyRef = useRef<string | null>(null);
   // The bar above a fresh composer (NewSessionContextBar): the sidebar reports
@@ -871,6 +873,7 @@ export function AppShell() {
         setNewSessionDraftId(draftId);
         activeNewSessionDraftKeyRef.current = `new:${draftId}:${data.cwd}`;
         setNewSessionCwd(data.cwd);
+        setNewSessionPreserveWorkspace(isDefaultCwd(data.cwd));
         setInitialCwdStatus("ready");
         if (!new URLSearchParams(window.location.search).get("cwd")) {
           router.replace(`?cwd=${encodeURIComponent(data.cwd)}`, { scroll: false });
@@ -1019,13 +1022,15 @@ export function AppShell() {
       rekeyDraft(activeDraftKey, parkedNewSessionDraftKey(activeDraftCwd));
     }
     activeNewSessionDraftKeyRef.current = null;
-    // Adopt an explicitly selected session before the sidebar reports its cwd.
-    const projectKey = workspaceKeyOf(session);
-    if (activeProjectKeyRef.current !== projectKey) {
-      changeFileWorkspace(activeProjectKeyRef.current, projectKey);
-      setActiveTopPanel((panel) => panel === "debug" ? panel : null);
+    // Default-directory sessions need a cwd for the agent but are not a workspace selection.
+    if (!isDefaultCwd(session.cwd)) {
+      const projectKey = workspaceKeyOf(session);
+      if (activeProjectKeyRef.current !== projectKey) {
+        changeFileWorkspace(activeProjectKeyRef.current, projectKey);
+        setActiveTopPanel((panel) => panel === "debug" ? panel : null);
+      }
+      activeProjectKeyRef.current = projectKey;
     }
-    activeProjectKeyRef.current = projectKey;
     // Re-clicking the already-open session must not remount the chat and
     // re-run the full load/positioning cycle. Only skip when the effective
     // cwd context already matches — otherwise a pending cwd move still needs
@@ -1039,6 +1044,7 @@ export function AppShell() {
       }
     }
     setNewSessionCwd(null);
+    setNewSessionPreserveWorkspace(isDefaultCwd(session.cwd));
     setSelectedSession(session);
     setSessionKey((k) => k + 1);
     setInitialSessionRestored(true);
@@ -1079,14 +1085,19 @@ export function AppShell() {
     } else if (activeDraftKey && activeDraftCwd && activeDraftCwd !== cwd) {
       rekeyDraft(activeDraftKey, parkedNewSessionDraftKey(activeDraftCwd));
     }
-    // Adopt the target project before the sidebar reports its cwd, as an
-    // explicit session pick does. Without a key (Ctrl+Alt+N) the current cwd
-    // keeps its project.
-    const targetProject = projectKey ?? (cwd === activeCwd ? activeProjectKeyRef.current : null) ?? cwd;
-    if (activeProjectKeyRef.current !== targetProject) {
-      changeFileWorkspace(activeProjectKeyRef.current, targetProject);
+    // Adopt explicit project targets before the sidebar reports their cwd.
+    // The default cwd is composer-only; without a key (Ctrl+Alt+N) the
+    // current workspace keeps its project.
+    if (options?.preserveWorkspace) {
+      setNewSessionPreserveWorkspace(true);
+    } else {
+      const targetProject = projectKey ?? (cwd === activeCwd ? activeProjectKeyRef.current : null) ?? cwd;
+      if (activeProjectKeyRef.current !== targetProject) {
+        changeFileWorkspace(activeProjectKeyRef.current, targetProject);
+      }
+      activeProjectKeyRef.current = targetProject;
+      setNewSessionPreserveWorkspace(false);
     }
-    activeProjectKeyRef.current = targetProject;
     // A draft parked in this cwd comes back, unless one was carried here: it
     // stays parked for the next time, never merged into what was carried.
     if (!getDraft(draftKey)) rekeyDraft(parkedNewSessionDraftKey(cwd), draftKey);
@@ -1634,13 +1645,20 @@ export function AppShell() {
   // control the move came from takes focus in the bar of the new composer.
   const handlePickNewSessionContext = useCallback((target: NewSessionTarget, from: NewSessionContextControl) => {
     if (selectedSession !== null || !effectiveNewSessionCwd || target.cwd === effectiveNewSessionCwd) return;
+    if (isDefaultCwd(target.cwd)) {
+      const sessionId = typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      handleNewSession(sessionId, target.cwd, null, { carryComposer: true, preserveWorkspace: true });
+      return;
+    }
     newSessionBarFocusRef.current = from;
     // A worktree just created already left its move, with the branch.
     if (target.projectKey && target.projectRoot && newSessionMoveRef.current?.cwd !== target.cwd) {
       newSessionMoveRef.current = { cwd: target.cwd, project: { key: target.projectKey, root: target.projectRoot }, branch: null };
     }
     sidebarControlRef.current?.startNewSessionIn({ ...target, carryComposer: true });
-  }, [effectiveNewSessionCwd, selectedSession]);
+  }, [effectiveNewSessionCwd, handleNewSession, selectedSession]);
   // The folder picker answers later: its pick runs the newest closure, guard included.
   const pickNewSessionContextRef = useRef(handlePickNewSessionContext);
   pickNewSessionContextRef.current = handlePickNewSessionContext;
@@ -1664,7 +1682,7 @@ export function AppShell() {
   const handleNewSessionBarFocusDone = useCallback(() => {
     newSessionBarFocusRef.current = null;
   }, []);
-  const newSessionContextBar = selectedSession === null && effectiveNewSessionCwd ? (
+  const newSessionContextBar = selectedSession === null && effectiveNewSessionCwd && !isDefaultCwd(effectiveNewSessionCwd) ? (
     <NewSessionContextBar
       context={contextForCwd(sidebarNewSessionContext, effectiveNewSessionCwd, newSessionMoveRef.current)}
       mobile={isMobile}
@@ -1783,7 +1801,7 @@ export function AppShell() {
         onInitialRestoreDone={handleInitialRestoreDone}
         refreshKey={refreshKey}
         onSessionDeleted={handleSessionDeleted}
-        selectedCwd={selectedSession?.cwd ?? newSessionCwd ?? null}
+        selectedCwd={selectedSession && !isDefaultCwd(selectedSession.cwd) ? selectedSession.cwd : (newSessionPreserveWorkspace ? activeCwd : newSessionCwd) ?? null}
         onCwdChange={handleCwdChange}
         onOpenFile={handleOpenFile}
         onFileEntryMoved={handleFileEntryMoved}

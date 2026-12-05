@@ -143,7 +143,7 @@ test("only Shift skips the session deletion confirmation", () => {
 
 test("New Conversation starts in the default directory without needing a selected project", () => {
   const action = between('className="sidebar-new-conversation-row"', "{/* Sessions:");
-  assert.match(action, /openDefaultDirectoryForNewSession\(\(target\) => startNewSessionInRef\.current\(target\)\)/);
+  assert.match(action, /openDefaultDirectoryForNewSession\(\(\{ cwd \}\) => onNewSession\?\.\(createTempSessionId\(\), cwd, null, \{ preserveWorkspace: true \}\)\)/);
   assert.match(action, /disabled=\{customPathValidating\}/);
   assert.doesNotMatch(action, /newSessionCwd|handleNewSession/);
   const html = render();

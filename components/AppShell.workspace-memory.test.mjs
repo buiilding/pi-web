@@ -8,6 +8,7 @@ import { createJiti } from "jiti";
 const source = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
 const draftStore = await jiti.import("@/lib/draft-store");
+const { isDefaultCwd } = await jiti.import("@/lib/default-cwd-shared");
 
 function callbackBody(name, nextName) {
   const start = source.indexOf(`const ${name} = useCallback`);
@@ -16,6 +17,15 @@ function callbackBody(name, nextName) {
   assert.notEqual(end, -1, `${nextName} callback not found after ${name}`);
   return source.slice(start, end);
 }
+
+test("the default cwd stays internal to the composer, not a selected workspace", () => {
+  const startNewSession = callbackBody("handleNewSession", "hydrateSelectedSession");
+  assert.match(startNewSession, /if \(options\?\.preserveWorkspace\) \{[\s\S]*?setNewSessionPreserveWorkspace\(true\)/);
+  assert.match(source, /selectedCwd=\{selectedSession && !isDefaultCwd\(selectedSession\.cwd\) \? selectedSession\.cwd : \(newSessionPreserveWorkspace \? activeCwd : newSessionCwd\) \?\? null\}/);
+  assert.match(source, /selectedSession === null && effectiveNewSessionCwd && !isDefaultCwd\(effectiveNewSessionCwd\)/);
+  assert.match(source, /setNewSessionPreserveWorkspace\(isDefaultCwd\(data\.cwd\)\)/);
+  assert.match(callbackBody("handleSelectSession", "handleNewSession"), /if \(!isDefaultCwd\(session\.cwd\)\) \{[\s\S]*?activeProjectKeyRef\.current = projectKey;/);
+});
 
 test("a linked session that is gone gets no other session in its place (#1168)", async (t) => {
   const callbacks = [
@@ -135,10 +145,12 @@ test("New restores the draft after session navigation and workspace auto-restore
         activeFileTabId: null,
         newSessionCwd: cwd,
         newSessionDraftId: "initial",
+        newSessionChoicesRef: { current: null },
         selectedSession: null,
         sessionCatalog: [],
         sessionKey: 0,
       });
+      context.isDefaultCwd = isDefaultCwd;
       context.invalidateWorkspaceRestore = () => context.workspaceRestoreTokenRef.current++;
       for (const [setter] of callbacks.matchAll(/\bset[A-Z]\w*(?=\()/g)) {
         const state = setter[3].toLowerCase() + setter.slice(4);
@@ -288,7 +300,21 @@ test("New in another project adopts it up front and parks the composer's draft",
   assert.equal(context.sessionKey, sessionKey + 1);
   assert.equal(context.newSessionCwd, "/p2");
   assert.equal(context.activeCwd, "/p2");
+
+  // The default scratch cwd starts the composer without becoming a workspace.
+  const defaultCwd = "/Users/test/pi-cwd/20261024";
+  const existingTab = { id: "file:/p2/notes.md", filePath: "/p2/notes.md" };
+  context.fileTabs = [existingTab];
+  context.activeFileTabId = existingTab.id;
+  context.rightPanelOpen = true;
+  context.navigate.handleNewSession("default-new", defaultCwd, null, { preserveWorkspace: true });
+  assert.equal(context.activeProjectKeyRef.current, "/p2-key");
+  assert.deepEqual(context.fileTabs, [existingTab]);
+  assert.equal(context.rightPanelOpen, true);
+  assert.equal(context.newSessionCwd, defaultCwd);
+  assert.equal(context.newSessionPreserveWorkspace, true);
   draftStore.clearDraft("parked-new:/p1");
+  draftStore.clearDraft(`new:default-new:${defaultCwd}`);
 });
 
 test("the composer's bar moves the fresh composer's draft and model picks instead of parking them", () => {
@@ -421,6 +447,8 @@ test("the bar of the new composer shows the bar's own move until the sidebar rep
     selectedSession: null,
     effectiveNewSessionCwd: "/work/app",
   });
+  context.isDefaultCwd = isDefaultCwd;
+  context.handleNewSession = () => {};
   context.setSidebarNewSessionContext = (value) => { context.sidebarNewSessionContext = value; };
   vm.runInContext(stripTypeScriptTypes(`${callbacks}
     globalThis.bar = { handleSidebarNewSessionContext, handlePickNewSessionContext, handleCreateNewSessionWorktree };

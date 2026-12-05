@@ -1,10 +1,10 @@
 /**
  * Where a new session starts, and what the bar above a fresh composer offers
  * to change it: the project and, at the top of a git checkout, its worktrees.
- * The sidebar owns the cwd and the project identity; it reports a
- * `NewSessionContext` for its cwd, and every move goes back through it
- * (`SessionSidebarControl`). Pure and client-safe, so the rules are testable
- * without a DOM.
+ * The sidebar owns the selected workspace. Ordinary composer moves go through
+ * it (`SessionSidebarControl`); the dated default cwd is internal to the
+ * composer and does not change that workspace. Pure and client-safe, so the
+ * rules are testable without a DOM.
  */
 
 import { projectNameOf, type SidebarProject } from "./session-tree";
@@ -39,6 +39,8 @@ export interface NewSessionTarget {
 export interface NewSessionOptions {
   /** Move the fresh composer's draft and model picks to the new one instead of parking the draft. */
   carryComposer?: boolean;
+  /** Use the cwd for the composer without selecting it as the sidebar workspace. */
+  preserveWorkspace?: boolean;
 }
 
 /** What the sidebar reports for its cwd, for the bar above a fresh composer. */

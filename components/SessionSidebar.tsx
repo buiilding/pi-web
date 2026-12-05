@@ -77,6 +77,7 @@ import {
   type SidebarMenuIcon,
 } from "@/lib/sidebar-menus";
 import { shortenPath } from "@/lib/display-path";
+import { isDefaultCwd } from "@/lib/default-cwd-shared";
 import { splitBeforeForkSuffix } from "@/lib/session-fork-name";
 import {
   mergeProjectChoices,
@@ -1211,7 +1212,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const handleSelectSessionFromList = useCallback((s: SessionInfo, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => {
     const select = () => {
       setAllSessions((current) => current.some((session) => session.id === s.id) ? current : [s, ...current]);
-      if (s.cwd) setSelectedCwd(s.cwd);
+      if (s.cwd && !isDefaultCwd(s.cwd)) setSelectedCwd(s.cwd);
       onSelectSession(s, false, entryId, blockIndex, options);
     };
     if (s.id === selectedSessionIdRef.current) select();
@@ -2744,7 +2745,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         <button
           type="button"
           className="sidebar-new-button"
-          onClick={() => openDefaultDirectoryForNewSession((target) => startNewSessionInRef.current(target))}
+          onClick={() => openDefaultDirectoryForNewSession(({ cwd }) => onNewSession?.(createTempSessionId(), cwd, null, { preserveWorkspace: true }))}
           disabled={customPathValidating}
           title={t("sidebar.useDefaultDirectory")}
         >

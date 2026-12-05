@@ -21,6 +21,7 @@
  * sections, the running families on top (recentSectionOf(), pushRecentRows()).
  */
 
+import { isDefaultCwd } from "./default-cwd-shared";
 import { getSessionFamily, listSessionFamilies, type SessionFamily } from "./session-family";
 import { storedProjectName, type ProjectMovePosition, type SessionUiFamilyState, type SessionUiState } from "./session-ui-state-shared";
 import type { SessionInfo } from "./types";
@@ -304,11 +305,6 @@ function activityCounts(
 
 function familyProjectKey(family: SessionFamily): string {
   return workspaceKeyOf(family.root);
-}
-
-/** Daily directories created for the default composer are storage locations, not sidebar projects. */
-function isDefaultCwd(cwd: string): boolean {
-  return /(?:^|[\\/])pi-cwd[\\/]\d{8}$/.test(cwd);
 }
 
 function familyProjectRoot(family: SessionFamily): string {
