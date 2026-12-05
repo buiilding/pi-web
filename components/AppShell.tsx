@@ -1955,6 +1955,7 @@ export function AppShell() {
     <button
       ref={agentsButtonRef}
       type="button"
+      hidden
       // On a narrow phone it sits outside the More menu, so it leaves that menu as it is.
       onClick={() => toggleTopPanel("agents", mobile && !isNarrowMobile)}
       disabled={!activeSessionFamily}
