@@ -2368,8 +2368,8 @@ pre, code {
 }
 
 /* The empty new-session page's header above the composer (ChatWindow), on
-   the composer's left edge: the brand (the logo, "Pi Web" and its versions
-   line), then the project and worktree row (NewSessionContextBar) right
+   the composer's left edge: the WindieOS mark and version, then the project
+   and worktree row (NewSessionContextBar) right
    above the composer card. Nothing on the right. */
 .new-session-hero-inner {
   margin: 0 auto;
@@ -2387,6 +2387,8 @@ pre, code {
   flex: none;
   width: 40px;
   height: 40px;
+  border-radius: 10px;
+  object-fit: cover;
 }
 
 .new-session-brand-text {
@@ -2405,9 +2407,7 @@ pre, code {
   white-space: nowrap;
 }
 
-/* "web v<app> → v<latest> ↗ · pi v<pi>", on one line: where it is narrow,
-   pi's version gives way (its ellipsis); the version in use and the update
-   link are never cut. */
+/* The app version and update link stay together on one line. */
 .new-session-meta {
   display: flex;
   align-items: center;
@@ -2421,13 +2421,6 @@ pre, code {
 
 .new-session-meta > * {
   flex: none;
-}
-
-.new-session-meta > .new-session-meta-pi {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Its box shows on hover and focus; the negative margins keep it off the
@@ -2480,6 +2473,7 @@ pre, code {
   .new-session-logo {
     width: 32px;
     height: 32px;
+    border-radius: 8px;
   }
 
   .new-session-brand-name {
