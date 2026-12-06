@@ -649,6 +649,7 @@ const SessionRowView = memo(function SessionRowView({
     meta = <span className="session-tree-project">{row.project.name}</span>;
   } else {
     meta = formatShortRelativeTime(family.latestModified, locale, nowDate);
+    metaState = " is-time";
   }
 
   // Archive (or restore) one click away: desktop only, never for a running

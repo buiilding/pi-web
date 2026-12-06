@@ -1817,3 +1817,8 @@ a.session-tree-main {
     animation: none;
   }
 }
+
+/* Hide relative timestamps without removing their rendering implementation. */
+.session-tree-meta.is-time {
+  display: none !important;
+}
