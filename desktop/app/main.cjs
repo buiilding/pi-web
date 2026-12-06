@@ -250,6 +250,7 @@ function createWindow() {
     },
   });
   const appOrigin = new URL(serverUrl).origin;
+  configureNotificationPermissions(appOrigin);
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     openExternal(url, appOrigin);
     return { action: "deny" };
@@ -264,6 +265,33 @@ function createWindow() {
     mainWindow = undefined;
   });
   void mainWindow.loadURL(serverUrl);
+}
+
+function configureNotificationPermissions(appOrigin) {
+  const appSession = mainWindow.webContents.session;
+  const isTrustedAppOrigin = (rawUrl) => {
+    try {
+      return new URL(rawUrl).origin === appOrigin;
+    } catch {
+      return false;
+    }
+  };
+
+  appSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+    return permission === "notifications"
+      && webContents === mainWindow?.webContents
+      && details.isMainFrame
+      && isTrustedAppOrigin(requestingOrigin);
+  });
+
+  appSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    callback(
+      permission === "notifications"
+      && webContents === mainWindow?.webContents
+      && details.isMainFrame
+      && isTrustedAppOrigin(details.requestingUrl),
+    );
+  });
 }
 
 function openExternal(rawUrl, appOrigin) {
