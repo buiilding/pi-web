@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    return NextResponse.json(readModelsConfig());
+    return NextResponse.json({ ...readModelsConfig(), ...(process.env.PI_WEB_HOSTED_PROVIDER ? { hostedProviderId: process.env.PI_WEB_HOSTED_PROVIDER } : {}) });
   } catch (error) {
     if (error instanceof ModelsConfigReadError) {
       return NextResponse.json({ error: error.message }, { status: 422 });

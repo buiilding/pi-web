@@ -17,13 +17,13 @@ export async function startWorker({ gateway, models, image }) {
     "--tmpfs", "/home/node:rw,nosuid,nodev,size=256m,uid=1000,gid=1000,mode=0700",
     "--tmpfs", "/app/.next:rw,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=0700",
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "256", "--memory", "1536m",
-    "--cpus", "2", "--env", `PI_WEB_PASSWORD=${password}`, "--env", "PI_WEB_SKIP_VERSION_CHECK=1", image];
+    "--cpus", "2", "--env", `PI_WEB_PASSWORD=${password}`, "--env", "PI_WEB_HOSTED_PROVIDER=pi-web-hosted", "--env", "PI_WEB_SKIP_VERSION_CHECK=1", image];
   let started = false;
   try {
     await execFile("docker", args, { timeout: 60_000 });
     started = true;
     const modelConfig = { providers: { "pi-web-hosted": {
-      baseUrl: `http://${address}:${gateway.port}/v1`, api: "pi-messages", apiKey: gateway.token, models,
+      name: "Windie", baseUrl: `http://${address}:${gateway.port}/v1`, api: "pi-messages", apiKey: gateway.token, models,
     } } };
     const settings = models[0] ? { defaultProvider: "pi-web-hosted", defaultModel: models[0].id } : {};
     const script = 'const fs=require("node:fs");let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const v=JSON.parse(s);fs.mkdirSync("/home/node/.pi/agent",{recursive:true,mode:0o700});fs.writeFileSync("/home/node/.pi/agent/models.json",JSON.stringify(v.models),{mode:0o600});fs.writeFileSync("/home/node/.pi/agent/settings.json",JSON.stringify(v.settings),{mode:0o600});for(const name of fs.readdirSync("/app/.next-seed")){if(name==="prerender-manifest.json")fs.copyFileSync("/app/.next-seed/"+name,"/app/.next/"+name);else fs.symlinkSync("/app/.next-seed/"+name,"/app/.next/"+name)}fs.mkdirSync("/app/.next/cache",{recursive:true})});';

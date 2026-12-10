@@ -365,11 +365,13 @@ export function EnabledModelsSection({
   controller,
   contextSettings,
   emptyCatalogHint,
+  hosted = false,
 }: {
   providerId: string;
   controller: EnabledModelsController;
   contextSettings?: ModelContextSettings;
   emptyCatalogHint?: string;
+  hosted?: boolean;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -432,14 +434,14 @@ export function EnabledModelsSection({
         >
           {filtered ? t("models.disableShown") : t("models.disableAll")}
         </ConfigButton>
-        <ConfigButton
+        {!hosted && <ConfigButton
           size="small"
           disabled={busy || catalog.refreshing}
           title={t("models.refreshCatalogHint")}
           onClick={catalog.refresh}
         >
           {catalog.refreshing ? t("models.refreshingCatalog") : t("models.refreshCatalog")}
-        </ConfigButton>
+        </ConfigButton>}
       </div>
 
       {catalog.note && <div className="enabled-models-note">{t(catalog.note)}</div>}
@@ -474,7 +476,7 @@ export function EnabledModelsSection({
             <div key={model.ref} className="enabled-models-row">
               <span className="enabled-models-row-text">
                 <span className="enabled-models-row-name">{model.name}</span>
-                <code className="enabled-models-row-id">{model.id}</code>
+                {!hosted && <code className="enabled-models-row-id">{model.id}</code>}
               </span>
               {model.thinkingPin && (
                 <span className="enabled-models-pin" title={t("models.enabledPinHint")}>

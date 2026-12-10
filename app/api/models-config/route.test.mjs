@@ -53,6 +53,19 @@ test("a commented models.json loads with its providers", async () => {
   assert.deepEqual(await response.json(), { providers: { acme: { models: [{ id: "a" }] } } });
 });
 
+test("the hosted provider marker is returned only when configured", async () => {
+  const config = { providers: { "pi-web-hosted": { models: [{ id: "a" }] } } };
+  await writeFile(modelsPath, JSON.stringify(config));
+  process.env.PI_WEB_HOSTED_PROVIDER = "pi-web-hosted";
+  try {
+    assert.deepEqual(await (await GET()).json(), { ...config, hostedProviderId: "pi-web-hosted" });
+    assert.deepEqual(JSON.parse(await readFile(modelsPath, "utf8")), config);
+  } finally {
+    delete process.env.PI_WEB_HOSTED_PROVIDER;
+  }
+  assert.deepEqual(await (await GET()).json(), config);
+});
+
 test("invalid context overrides are rejected without changing the saved configuration", async () => {
   const config = { providers: { "openai-codex": { modelOverrides: { "gpt-6-astra": { contextWindow: 500000 } } } } };
   await writeFile(modelsPath, JSON.stringify(config));

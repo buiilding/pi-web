@@ -6,6 +6,8 @@ Each container gets temporary `/workspace`, `/home/node`, and `/tmp` filesystems
 
 The router holds anonymous visitor records and gateway tokens in memory. It is not a public hosting or account system: the listener is loopback-only, the gateway and worker token need further hardening for public use, there is no billing or quota system, and state does not survive a restart. Model names currently appear under a `pi-web-hosted` provider. Visitor API keys and provider sign-ins entered inside the worker are not yet connected to the host gateway. Pi Web settings and MCP flows are unmodified but have not all been verified behind the router. No signed-in persistence is implemented.
 
+In Settings, the hosted provider shows its models and switches rather than the custom-provider editor. This presentation does not protect the gateway token: the token remains accessible inside the worker.
+
 ## Run locally
 
 Requirements: a Linux Docker host, Node 22.19 or later, installed project dependencies, and an available provider credential in the host's Pi configuration. The gateway binds to the Docker bridge address. Firewall rules must also prevent traffic from outside the host from reaching that address; a private address alone is not an ingress firewall.

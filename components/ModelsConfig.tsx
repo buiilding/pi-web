@@ -1955,6 +1955,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
   // apply immediately instead of waiting for this panel's Save button.
   const enabledModels = useEnabledModels(cwd);
   const [config, setConfig] = useState<ModelsJson>({ providers: {} });
+  const [hostedProviderId, setHostedProviderId] = useState<string | null>(null);
   /** models.json as last loaded or saved; the draft is dirty once it differs. */
   const [savedConfig, setSavedConfig] = useState<ModelsJson | null>(null);
   const [loading, setLoading] = useState(true);
@@ -2018,16 +2019,20 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
 
   useEffect(() => {
     fetch("/api/models-config")
-      .then((r) => readJsonOrThrow<ModelsJson>(r))
+      .then((r) => readJsonOrThrow<ModelsJson & { hostedProviderId?: string }>(r))
       .then((d) => {
-        const normalized = d.providers ? d : { ...d, providers: {} };
+        const { hostedProviderId: hostedId, ...modelsConfig } = d;
+        setHostedProviderId(hostedId ?? null);
+        const normalized = modelsConfig.providers ? modelsConfig : { ...modelsConfig, providers: {} };
         setConfig(normalized);
         setSavedConfig(normalized);
         savedProvidersRef.current = new Set(Object.keys(normalized.providers ?? {}));
         savedModelIdsRef.current = savedModelIds(normalized);
         setSavedNames(savedProviderNames(normalized));
         const keys = Object.keys(normalized.providers ?? {});
-        setSelection((current) => current && customSelectionExists(normalized, current)
+        setSelection((current) => current?.type === "model" && current.providerName === hostedId
+          ? { type: "provider", name: current.providerName }
+          : current && customSelectionExists(normalized, current)
           ? current
           : keys[0]
             ? { type: "provider", name: keys[0] }
@@ -2433,6 +2438,17 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
       const provider = config.providers?.[selection.name];
       // Only an entry the list shows as custom: an overrides-only one waits for the provider lists.
       if (!provider || !providers.some(([id]) => id === selection.name)) return null;
+      if (selection.name === hostedProviderId) {
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <ConfigDetailHeader>
+              <ConfigDetailHeaderInfo><SectionTitle>{t("i18n.provider")}</SectionTitle></ConfigDetailHeaderInfo>
+              <ConfigDetailActions><span style={{ color: "var(--success)", fontSize: 11 }}>{t("i18n.connected")}</span></ConfigDetailActions>
+            </ConfigDetailHeader>
+            <EnabledModelsSection providerId={selection.name} controller={enabledModels} hosted />
+          </div>
+        );
+      }
       return (
         <ProviderDetail
           key={selection.name}
@@ -2542,13 +2558,13 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
                       onClick={() => setSelection({ type: "provider", name: pName })}
                       active={isProviderSelected}
                     >
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--text-dim)", flexShrink: 0 }}>
+                      {pName === hostedProviderId ? <span aria-hidden="true" style={{ width: 16, height: 16, flexShrink: 0, borderRadius: 4, background: "center / cover url('/windie-provider.png')" }} /> : <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--text-dim)", flexShrink: 0 }}>
                         <rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" />
                         <line x1="9" y1="1" x2="9" y2="4" /><line x1="15" y1="1" x2="15" y2="4" />
                         <line x1="9" y1="20" x2="9" y2="23" /><line x1="15" y1="20" x2="15" y2="23" />
                         <line x1="20" y1="9" x2="23" y2="9" /><line x1="20" y1="14" x2="23" y2="14" />
                         <line x1="1" y1="9" x2="4" y2="9" /><line x1="1" y1="14" x2="4" y2="14" />
-                      </svg>
+                      </svg>}
                       <ConfigSidebarText className="is-grow">
                         {customProviderLabel(pName, pData)}
                       </ConfigSidebarText>
@@ -2556,7 +2572,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
                     </ConfigSidebarItem>
 
                     {/* Model rows */}
-                    {models.map((m, i) => {
+                    {pName !== hostedProviderId && models.map((m, i) => {
                       const isModelSelected = selection?.type === "model" && selection.providerName === pName && selection.index === i;
                       const isChecked = selecting && modelSelection.indices.has(i);
                       let modelKey = modelKeysRef.current.get(m);
@@ -2616,7 +2632,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
                     })}
 
                     {/* Keyed apart, so the Select button unmounts instead of becoming Delete and keeping the focus. */}
-                    {selecting ? (
+                    {pName === hostedProviderId ? null : selecting ? (
                       <div key="selecting" className="models-sidebar-model-footer models-sidebar-selection-footer">
                         <button
                           type="button"
