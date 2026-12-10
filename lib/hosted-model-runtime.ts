@@ -1,5 +1,5 @@
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { createAgentSessionServices, getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { createAgentSessionServices, getAgentDir, ModelRuntime, resolveModelScopeWithDiagnostics, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { createModelRuntimeWithExtensions } from "./model-runtime";
 import type { Credential, Model, Api } from "@earendil-works/pi-ai";
 import { llamaCppExtension } from "./pi-sdk-internals";
@@ -58,9 +58,18 @@ export async function getHostedAvailableModels(visitorId: string): Promise<reado
   const visitor = await getHostedModelRuntime(visitorId);
   const host = await createModelRuntimeWithExtensions();
   const ownProviders = new Set((await visitor.listCredentials()).map((credential) => credential.providerId));
-  const hostModels = (await host.getAvailable()).filter((model) => !ownProviders.has(model.provider));
+  const agentDir = getAgentDir();
+  const patterns = SettingsManager.create(agentDir, agentDir).getGlobalSettings().enabledModels;
+  const hostModels = (await scopedHostedModels(host, patterns)).filter((model) => !ownProviders.has(model.provider));
   const visitorModels = (await visitor.getAvailable()).filter((model) => ownProviders.has(model.provider));
   return [...hostModels, ...visitorModels];
+}
+
+/** Apply the host's enabled-model scope without falling back to disabled models. */
+export async function scopedHostedModels(runtime: ModelRuntime, patterns: string[] | undefined): Promise<readonly Model<Api>[]> {
+  if (!patterns || patterns.length === 0) return runtime.getAvailable();
+  const { scopedModels } = await resolveModelScopeWithDiagnostics(patterns, runtime);
+  return scopedModels.map((entry) => entry.model);
 }
 
 /** Return the known model catalog so an existing worker can select a newly authenticated provider. */

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import type { Context, ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
-import { getHostedProviderRuntime } from "./hosted-model-runtime";
+import { getHostedAvailableModels, getHostedProviderRuntime } from "./hosted-model-runtime";
 import { toHostedModelEvent } from "./hosted-model-events";
 
 interface GatewayState {
@@ -85,6 +85,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     const decoded = parseHostedModelId(body.model);
     if (!decoded) throw new Error("Invalid model");
     const { provider, id: modelId } = decoded;
+    if (!(await getHostedAvailableModels(visitorId)).some((entry) => entry.provider === provider && entry.id === modelId)) {
+      throw new Error("Model unavailable");
+    }
     const runtime = await getHostedProviderRuntime(visitorId, provider);
     const model = (await runtime.getAvailable(provider)).find((entry) => entry.id === modelId);
     if (!model) throw new Error("Model unavailable");
