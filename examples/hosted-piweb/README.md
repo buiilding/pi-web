@@ -8,11 +8,14 @@ The router holds anonymous visitor records and gateway tokens in memory. It is n
 
 ## Run locally
 
-Requirements: Docker, Node 22.19 or later, installed project dependencies, and an available provider credential in the host's Pi configuration.
+Requirements: a Linux Docker host, Node 22.19 or later, installed project dependencies, and an available provider credential in the host's Pi configuration. The gateway binds to the Docker bridge address. Firewall rules must also prevent traffic from outside the host from reaching that address; a private address alone is not an ingress firewall.
 
 ```sh
 npm ci --ignore-scripts
 docker build -f examples/hosted-piweb/Dockerfile -t pi-web-full-worker:prototype .
+docker network create --driver bridge --opt com.docker.network.bridge.enable_icc=false piweb-workers
+export PI_WEB_WORKER_NETWORK=piweb-workers
+export PI_WEB_GATEWAY_BIND=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' piweb-workers)
 node examples/hosted-piweb/router.mjs
 ```
 

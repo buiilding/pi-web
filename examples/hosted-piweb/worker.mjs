@@ -5,10 +5,13 @@ import { promisify } from "node:util";
 const execFile = promisify(execFileCallback);
 
 export async function startWorker({ gateway, models, image }) {
+  const network = process.env.PI_WEB_WORKER_NETWORK;
+  const address = process.env.PI_WEB_GATEWAY_BIND;
+  if (!network || !address) throw new Error("Set PI_WEB_WORKER_NETWORK and PI_WEB_GATEWAY_BIND");
   const name = `piweb-full-${randomBytes(12).toString("hex")}`;
   const password = randomBytes(32).toString("base64url");
   const args = ["run", "--detach", "--rm", "--name", name,
-    "--add-host", "host.docker.internal:host-gateway", "--publish", "127.0.0.1::30141",
+    "--network", network, "--publish", "127.0.0.1::30141",
     "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m,uid=1000,gid=1000,mode=0700",
     "--tmpfs", "/workspace:rw,nosuid,nodev,size=256m,uid=1000,gid=1000,mode=0700",
     "--tmpfs", "/home/node:rw,nosuid,nodev,size=256m,uid=1000,gid=1000,mode=0700",
@@ -20,7 +23,7 @@ export async function startWorker({ gateway, models, image }) {
     await execFile("docker", args, { timeout: 60_000 });
     started = true;
     const modelConfig = { providers: { "pi-web-hosted": {
-      baseUrl: `http://host.docker.internal:${gateway.port}/v1`, api: "pi-messages", apiKey: gateway.token, models,
+      baseUrl: `http://${address}:${gateway.port}/v1`, api: "pi-messages", apiKey: gateway.token, models,
     } } };
     const settings = models[0] ? { defaultProvider: "pi-web-hosted", defaultModel: models[0].id } : {};
     const script = 'const fs=require("node:fs");let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const v=JSON.parse(s);fs.mkdirSync("/home/node/.pi/agent",{recursive:true,mode:0o700});fs.writeFileSync("/home/node/.pi/agent/models.json",JSON.stringify(v.models),{mode:0o600});fs.writeFileSync("/home/node/.pi/agent/settings.json",JSON.stringify(v.settings),{mode:0o600});for(const name of fs.readdirSync("/app/.next-seed")){if(name==="prerender-manifest.json")fs.copyFileSync("/app/.next-seed/"+name,"/app/.next/"+name);else fs.symlinkSync("/app/.next-seed/"+name,"/app/.next/"+name)}fs.mkdirSync("/app/.next/cache",{recursive:true})});';

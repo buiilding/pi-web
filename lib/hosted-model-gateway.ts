@@ -36,10 +36,14 @@ export function parseHostedModelId(id: string): { provider: string; id: string }
 /** Allocate a gateway token for a visitor's worker and start the gateway. */
 export async function registerHostedGateway(visitorId: string): Promise<{ token: string; port: number }> {
   const state = gateway();
+  const bindAddress = process.env.PI_WEB_GATEWAY_BIND;
+  if (!bindAddress || bindAddress === "0.0.0.0" || bindAddress === "::") {
+    throw new Error("Set PI_WEB_GATEWAY_BIND to the Docker network gateway address");
+  }
   state.server ??= new Promise((resolve, reject) => {
     const server = createServer((req, res) => { void handleRequest(req, res); });
     server.once("error", reject);
-    server.listen(0, "0.0.0.0", () => {
+    server.listen(0, bindAddress, () => {
       const address = server.address();
       if (!address || typeof address === "string") return reject(new Error("Gateway has no TCP port"));
       server.unref();
