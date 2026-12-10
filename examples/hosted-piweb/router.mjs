@@ -12,7 +12,7 @@ const { createWebSessionToken } = await jiti.import("../../lib/web-auth.ts");
 const COOKIE = "pi_web_visitor";
 const ID_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const DEFAULT_IMAGE = "pi-web-full-worker:prototype";
-const IDLE_MS = 10 * 60_000;
+const PRESENCE_TIMEOUT_MS = 15_000;
 
 export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {}) {
   const visitors = new Map();
@@ -21,7 +21,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {
 
   async function ensureVisitor(id) {
     const current = visitors.get(id);
-    if (current) { current.lastActive = Date.now(); return current; }
+    if (current) return current;
     const pending = creating.get(id);
     if (pending) return pending;
     if (visitors.size + creating.size >= 4) throw new Error("Visitor capacity is full");
@@ -40,7 +40,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {
           contextWindow: model.contextWindow, maxTokens: model.maxTokens, thinkingLevelMap: model.thinkingLevelMap,
         }));
         const worker = await startWorker({ gateway: key, models, image });
-        const record = { worker, gateway: key, session: createWebSessionToken(worker.password), lastActive: Date.now(), activeRequests: 0 };
+        const record = { worker, gateway: key, session: createWebSessionToken(worker.password), lastHeartbeat: Date.now() };
         visitors.set(id, record);
         return record;
       } catch (error) {
@@ -64,20 +64,32 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {
 
   const timer = setInterval(() => {
     for (const [id, record] of visitors) {
-      if (record.activeRequests === 0 && Date.now() - record.lastActive >= IDLE_MS) void removeVisitor(id);
+      if (Date.now() - record.lastHeartbeat >= PRESENCE_TIMEOUT_MS) void removeVisitor(id).catch(console.error);
     }
-  }, 30_000);
+  }, 1_000);
   timer.unref();
 
   const server = createServer((req, res) => {
     void (async () => {
       const parts = (req.headers.cookie ?? "").split(";").map((part) => part.trim());
       const supplied = parts.find((part) => part.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+      const url = new URL(req.url ?? "/", "http://localhost");
+      if (url.pathname === "/api/hosted-presence" && req.method === "POST") {
+        const current = supplied && ID_PATTERN.test(supplied) ? visitors.get(supplied) : undefined;
+        if (!current) { res.writeHead(410).end(); return; }
+        current.lastHeartbeat = Date.now();
+        res.writeHead(204, { "Cache-Control": "no-store" }).end();
+        return;
+      }
       const known = supplied && ID_PATTERN.test(supplied) && (visitors.has(supplied) || creating.has(supplied));
+      // Background polls from an expired tab must not silently create a new worker.
+      if (!known && (req.method !== "GET" || url.pathname !== "/")) {
+        res.writeHead(410, { "Cache-Control": "no-store" }).end();
+        return;
+      }
       const id = known ? supplied : token();
       const record = await ensureVisitor(id);
       if (!known) res.setHeader("Set-Cookie", `${COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax`);
-      const url = new URL(req.url ?? "/", "http://localhost");
       if (req.method === "GET" && url.pathname === "/" && !url.search) {
         res.writeHead(302, { Location: "/?cwd=%2Fworkspace", "Cache-Control": "no-store" }).end();
         return;
@@ -89,9 +101,6 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {
       delete headers["x-forwarded-host"];
       delete headers["x-forwarded-proto"];
       delete headers["x-forwarded-for"];
-      record.activeRequests++;
-      let released = false;
-      const release = () => { if (!released) { released = true; record.activeRequests--; record.lastActive = Date.now(); } };
       const upstream = httpRequest({ hostname: "127.0.0.1", port: record.worker.port, path: req.url, method: req.method, headers }, (response) => {
         const responseHeaders = { ...response.headers };
         const cookies = responseHeaders["set-cookie"]?.filter((value) => !value.startsWith("pi_web_session="));
@@ -101,8 +110,8 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {
         res.writeHead(response.statusCode ?? 502, responseHeaders);
         response.pipe(res);
       });
-      upstream.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end(); release(); });
-      res.on("close", () => { upstream.destroy(); release(); });
+      upstream.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+      res.on("close", () => { upstream.destroy(); });
       req.pipe(upstream);
     })().catch((error) => {
       if (!res.headersSent) res.writeHead(503, { "Content-Type": "application/json" });

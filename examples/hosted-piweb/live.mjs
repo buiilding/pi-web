@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHostedRouter } from "./router.mjs";
 
 let selected;
+let heartbeatTimer;
 const app = createHostedRouter({
   async prepareVisitor(id, runtimes) {
     const models = await runtimes.getHostedAvailableModels(id);
@@ -21,6 +22,9 @@ try {
   if (first.status !== 302) throw new Error(await first.text());
   const cookie = first.headers.getSetCookie().find((item) => item.startsWith("pi_web_visitor="))?.split(";", 1)[0];
   assert.ok(cookie);
+  heartbeatTimer = setInterval(() => {
+    void fetch(`${base}/api/hosted-presence`, { method: "POST", headers: { cookie } }).catch(() => {});
+  }, 5_000);
   const headers = { cookie, "content-type": "application/json" };
   const modelId = Buffer.from(JSON.stringify([selected.provider, selected.id])).toString("base64url");
   const create = await fetch(`${base}/api/agent/new`, { method: "POST", headers, signal: timeout,
@@ -64,5 +68,6 @@ try {
   if (!output.trim()) throw new Error(failure || "No streamed text returned");
   console.log(`HOSTED_PIWEB_LIVE_PASSED provider=${selected.provider} model=${selected.id} streamedCharacters=${output.length}`);
 } finally {
+  clearInterval(heartbeatTimer);
   await app.close();
 }

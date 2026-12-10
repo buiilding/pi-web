@@ -6,6 +6,8 @@ Each container gets temporary `/workspace`, `/home/node`, and `/tmp` filesystems
 
 The router holds anonymous visitor records and gateway tokens in memory. It is not a public hosting or account system: the listener is loopback-only, the gateway and worker token need further hardening for public use, there is no billing or quota system, and state does not survive a restart. Model names currently appear under a `pi-web-hosted` provider. Visitor API keys and provider sign-ins entered inside the worker are not yet connected to the host gateway. Pi Web settings and MCP flows are unmodified but have not all been verified behind the router. No signed-in persistence is implemented.
 
+Each open visitor tab sends a heartbeat every five seconds. The router removes the worker after 15 seconds without a heartbeat, even if a tool or model request is still running. A browser may suspend background tabs or lose its connection, so an open workspace can also be removed; its temporary data is lost. Requests other than heartbeats do not extend the worker's lifetime.
+
 In Settings, the hosted provider shows its models and switches rather than the custom-provider editor. This presentation does not protect the gateway token: the token remains accessible inside the worker.
 
 ## Run locally
@@ -24,5 +26,7 @@ node examples/hosted-piweb/router.mjs
 Open `http://127.0.0.1:30142/`. The first request builds a worker and may take a little while. `PI_WEB_HOSTED_PORT` changes the router port; `PI_WEB_FULL_WORKER_IMAGE` selects another worker image. The router removes its workers on SIGINT or SIGTERM. After an ungraceful host crash, containers named `piweb-full-*` may need manual removal.
 
 Run `node examples/hosted-piweb/smoke.mjs` for an isolated, no-cost end-to-end check using Pi's faux provider. It starts and removes two temporary workers; it does not call a paid provider.
+
+Run `node --test examples/hosted-piweb/presence.test.mjs` to check heartbeat expiry and that ordinary background requests do not keep an expired worker alive. The test creates and removes its own Docker network and worker.
 
 Run `node examples/hosted-piweb/live.mjs` to send one short request through a real host provider. This may consume provider credits. It selects the first available model unless both `PI_WEB_LIVE_PROVIDER` and `PI_WEB_LIVE_MODEL` are set.

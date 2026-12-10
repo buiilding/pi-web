@@ -21,6 +21,7 @@ const app = createHostedRouter({
 const listen = () => new Promise((resolve) => app.server.listen(0, "127.0.0.1", resolve));
 const timeout = AbortSignal.timeout(180_000);
 const jsonHeaders = { "content-type": "application/json" };
+let heartbeatTimer;
 
 try {
   await listen();
@@ -36,6 +37,11 @@ try {
   }
   const visitorA = await newVisitor();
   const visitorB = await newVisitor();
+  heartbeatTimer = setInterval(() => {
+    for (const cookie of [visitorA, visitorB]) {
+      void fetch(`${base}/api/hosted-presence`, { method: "POST", headers: { cookie } }).catch(() => {});
+    }
+  }, 5_000);
   assert.notEqual(visitorA, visitorB);
   const a = (path, options = {}) => fetch(`${base}${path}`, { ...options, headers: { ...options.headers, cookie: visitorA }, signal: timeout });
   const b = (path, options = {}) => fetch(`${base}${path}`, { ...options, headers: { ...options.headers, cookie: visitorB }, signal: timeout });
@@ -125,5 +131,6 @@ try {
   assert.doesNotMatch(await sessions.text(), new RegExp(created.sessionId));
   console.log("HOSTED_PIWEB_SMOKE_PASSED");
 } finally {
+  clearInterval(heartbeatTimer);
   await app.close();
 }
