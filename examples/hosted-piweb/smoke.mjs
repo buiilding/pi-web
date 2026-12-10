@@ -3,6 +3,7 @@ import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@ear
 import { createHostedRouter } from "./router.mjs";
 
 const app = createHostedRouter({
+  image: process.env.PI_WEB_FULL_WORKER_IMAGE,
   async prepareVisitor(id, runtimes) {
     const runtime = await runtimes.getHostedModelRuntime(id);
     const faux = fauxProvider({ provider: "hosted-faux", models: [{ id: "model" }] });
@@ -30,10 +31,13 @@ try {
     const response = await fetch(`${base}/`, { redirect: "manual", signal: timeout });
     assert.equal(response.status, 302);
     assert.equal(response.headers.get("location"), "/?cwd=%2Fworkspace");
-    const cookie = response.headers.getSetCookie().find((item) => item.startsWith("pi_web_visitor="))?.split(";", 1)[0];
-    assert.ok(cookie);
+    const cookies = response.headers.getSetCookie();
+    const visitorCookie = cookies.find((item) => item.startsWith("pi_web_visitor="))?.split(";", 1)[0];
+    const usageCookie = cookies.find((item) => item.startsWith("pi_web_usage="))?.split(";", 1)[0];
+    assert.ok(visitorCookie);
+    assert.ok(usageCookie);
     assert.ok(!response.headers.getSetCookie().some((item) => item.startsWith("pi_web_session=")));
-    return cookie;
+    return `${visitorCookie}; ${usageCookie}`;
   }
   const visitorA = await newVisitor();
   const visitorB = await newVisitor();
@@ -118,6 +122,8 @@ try {
   }
   assert.match(eventText, /streamed through hosted gateway/);
   assert.match(eventText, /tool_execution_end/);
+  assert.equal((await (await a("/api/hosted-usage")).json()).used, 2);
+  assert.equal((await (await b("/api/hosted-usage")).json()).used, 0);
   streamAbort.abort();
   const file = await a("/api/files/workspace/prototype.txt?type=read");
   assert.equal(file.status, 200);

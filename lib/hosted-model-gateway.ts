@@ -4,10 +4,11 @@ import { once } from "node:events";
 import type { Context, ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
 import { getHostedAvailableModels, getHostedProviderRuntime } from "./hosted-model-runtime";
 import { toHostedModelEvent } from "./hosted-model-events";
+import { hostedUsageStore } from "./hosted-usage";
 
 interface GatewayState {
   server?: Promise<{ server: Server; port: number }>;
-  tokens: Map<string, string>;
+  tokens: Map<string, { visitorId: string; usageId: string }>;
 }
 
 const GATEWAY = Symbol.for("pi-web.hostedModelGateway");
@@ -34,7 +35,7 @@ export function parseHostedModelId(id: string): { provider: string; id: string }
 }
 
 /** Allocate a gateway token for a visitor's worker and start the gateway. */
-export async function registerHostedGateway(visitorId: string): Promise<{ token: string; port: number }> {
+export async function registerHostedGateway(visitorId: string, usageId: string): Promise<{ token: string; port: number }> {
   const state = gateway();
   const bindAddress = process.env.PI_WEB_GATEWAY_BIND;
   if (!bindAddress || bindAddress === "0.0.0.0" || bindAddress === "::") {
@@ -52,7 +53,7 @@ export async function registerHostedGateway(visitorId: string): Promise<{ token:
   });
   const { port } = await state.server;
   const token = randomBytes(32).toString("base64url");
-  state.tokens.set(token, visitorId);
+  state.tokens.set(token, { visitorId, usageId });
   return { token, port };
 }
 
@@ -63,11 +64,12 @@ export function unregisterHostedGateway(token: string): void {
 
 async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
-  const visitorId = token && gateway().tokens.get(token);
-  if (!visitorId || req.method !== "POST" || req.url?.split("?")[0] !== "/v1/messages") {
+  const identity = token && gateway().tokens.get(token);
+  if (!identity || req.method !== "POST" || req.url?.split("?")[0] !== "/v1/messages") {
     res.writeHead(404).end();
     return;
   }
+  const { visitorId, usageId } = identity;
   const abort = new AbortController();
   res.on("close", () => abort.abort());
   try {
@@ -102,6 +104,12 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       return { ...message, provider: original.provider, model: original.id, api: previousModel?.api ?? message.api };
     }));
     const options = ("options" in body && body.options && typeof body.options === "object" ? body.options : {}) as ModelsSimpleStreamOptions;
+    if (!hostedUsageStore().consume(usageId)) {
+      const { resetsAt } = hostedUsageStore().read(usageId);
+      const resetMessage = resetsAt === null ? "Please try again." : `Resets at ${new Date(resetsAt).toISOString()}.`;
+      res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: `Windie daily allowance exhausted. ${resetMessage}` } }));
+      return;
+    }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     const stream = runtime.streamSimple(model, { ...context, messages }, {
       temperature: options.temperature, maxTokens: options.maxTokens, reasoning: options.reasoning,

@@ -8,18 +8,20 @@ import { startWorker, stopWorker } from "./worker.mjs";
 const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() }, interopDefault: true });
 const gateway = await jiti.import("../../lib/hosted-model-gateway.ts");
 const runtimes = await jiti.import("../../lib/hosted-model-runtime.ts");
+const { hostedUsageStore } = await jiti.import("../../lib/hosted-usage.ts");
 const { createWebSessionToken } = await jiti.import("../../lib/web-auth.ts");
 const COOKIE = "pi_web_visitor";
+const USAGE_COOKIE = "pi_web_usage";
 const ID_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const DEFAULT_IMAGE = "pi-web-full-worker:prototype";
 const PRESENCE_TIMEOUT_MS = 15_000;
 
-export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {}) {
+export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, startHostedWorker = startWorker, stopHostedWorker = stopWorker } = {}) {
   const visitors = new Map();
   const creating = new Map();
   const token = () => randomBytes(32).toString("base64url");
 
-  async function ensureVisitor(id) {
+  async function ensureVisitor(id, usageId) {
     const current = visitors.get(id);
     if (current) return current;
     const pending = creating.get(id);
@@ -27,7 +29,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {
     if (visitors.size + creating.size >= 4) throw new Error("Visitor capacity is full");
     const creation = (async () => {
       await prepareVisitor?.(id, runtimes);
-      const key = await gateway.registerHostedGateway(id);
+      const key = await gateway.registerHostedGateway(id, usageId);
       try {
         const available = await runtimes.getHostedAvailableModels(id);
         const agentDir = getAgentDir();
@@ -39,8 +41,8 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {
           reasoning: model.reasoning, input: model.input, cost: model.cost,
           contextWindow: model.contextWindow, maxTokens: model.maxTokens, thinkingLevelMap: model.thinkingLevelMap,
         }));
-        const worker = await startWorker({ gateway: key, models, image });
-        const record = { worker, gateway: key, session: createWebSessionToken(worker.password), lastHeartbeat: Date.now() };
+        const worker = await startHostedWorker({ gateway: key, models, image });
+        const record = { worker, gateway: key, usageId, session: createWebSessionToken(worker.password), lastHeartbeat: Date.now() };
         visitors.set(id, record);
         return record;
       } catch (error) {
@@ -58,7 +60,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {
     if (!record) return;
     visitors.delete(id);
     gateway.unregisterHostedGateway(record.gateway.token);
-    await stopWorker(record.worker);
+    await stopHostedWorker(record.worker);
     await runtimes.removeHostedModelRuntime(id);
   }
 
@@ -73,6 +75,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {
     void (async () => {
       const parts = (req.headers.cookie ?? "").split(";").map((part) => part.trim());
       const supplied = parts.find((part) => part.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+      const suppliedUsage = parts.find((part) => part.startsWith(`${USAGE_COOKIE}=`))?.slice(USAGE_COOKIE.length + 1);
       const url = new URL(req.url ?? "/", "http://localhost");
       if (url.pathname === "/api/hosted-presence" && req.method === "POST") {
         const current = supplied && ID_PATTERN.test(supplied) ? visitors.get(supplied) : undefined;
@@ -88,13 +91,22 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {
         return;
       }
       const id = known ? supplied : token();
-      const record = await ensureVisitor(id);
-      if (!known) res.setHeader("Set-Cookie", `${COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax`);
+      const usageId = suppliedUsage && ID_PATTERN.test(suppliedUsage) ? suppliedUsage : token();
+      const record = await ensureVisitor(id, usageId);
+      const newCookies = [];
+      if (!known) newCookies.push(`${COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax`);
+      if (suppliedUsage !== record.usageId) newCookies.push(`${USAGE_COOKIE}=${record.usageId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`);
+      if (newCookies.length) res.setHeader("Set-Cookie", newCookies);
+      if (url.pathname === "/api/hosted-usage" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(hostedUsageStore().read(record.usageId)));
+        return;
+      }
       if (req.method === "GET" && url.pathname === "/" && !url.search) {
         res.writeHead(302, { Location: "/?cwd=%2Fworkspace", "Cache-Control": "no-store" }).end();
         return;
       }
-      const forwarded = parts.filter((part) => !part.startsWith("pi_web_session=") && !part.startsWith(`${COOKIE}=`));
+      const forwarded = parts.filter((part) => !part.startsWith("pi_web_session=") && !part.startsWith(`${COOKIE}=`) && !part.startsWith(`${USAGE_COOKIE}=`));
       forwarded.push(`pi_web_session=${record.session}`);
       const headers = { ...req.headers, cookie: forwarded.join("; ") };
       delete headers.authorization;
@@ -106,7 +118,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor } = {
         const cookies = responseHeaders["set-cookie"]?.filter((value) => !value.startsWith("pi_web_session="));
         if (cookies?.length) responseHeaders["set-cookie"] = cookies;
         else delete responseHeaders["set-cookie"];
-        if (!known) responseHeaders["set-cookie"] = [...(responseHeaders["set-cookie"] ?? []), `${COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax`];
+        if (newCookies.length) responseHeaders["set-cookie"] = [...(responseHeaders["set-cookie"] ?? []), ...newCookies];
         res.writeHead(response.statusCode ?? 502, responseHeaders);
         response.pipe(res);
       });
