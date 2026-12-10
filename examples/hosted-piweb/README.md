@@ -1,0 +1,23 @@
+# Per-visitor Pi Web prototype
+
+This local-only prototype starts a normal Pi Web backend in a Docker container per anonymous visitor. The router forwards each browser request and event stream to that visitor's container; it uses Pi Web's own password mechanism for the internal connection and does not send the internal password or session cookie to the browser. The model gateway remains on the host, uses the host's Pi provider credentials, and streams Pi's `pi-messages` protocol into the worker. The worker receives a gateway token, not the host's provider credentials.
+
+Each container gets temporary `/workspace`, `/home/node`, and `/tmp` filesystems. Chats, files, plugins, skills, MCP configuration, and settings stored there are lost when the worker is removed. A small writable Next.js directory lets Pi Web rotate its authentication-related build secrets separately for each worker; the remaining application files stay read-only. The file browser, Pi tools, and terminal can write in the container. Workers have network access.
+
+The router holds anonymous visitor records and gateway tokens in memory. It is not a public hosting or account system: the listener is loopback-only, the gateway and worker token need further hardening for public use, there is no billing or quota system, and state does not survive a restart. Model names currently appear under a `pi-web-hosted` provider. Visitor API keys and provider sign-ins entered inside the worker are not yet connected to the host gateway. Pi Web settings and MCP flows are unmodified but have not all been verified behind the router. No signed-in persistence is implemented.
+
+## Run locally
+
+Requirements: Docker, Node 22.19 or later, installed project dependencies, and an available provider credential in the host's Pi configuration.
+
+```sh
+npm ci --ignore-scripts
+docker build -f examples/hosted-piweb/Dockerfile -t pi-web-full-worker:prototype .
+node examples/hosted-piweb/router.mjs
+```
+
+Open `http://127.0.0.1:30142/`. The first request builds a worker and may take a little while. `PI_WEB_HOSTED_PORT` changes the router port; `PI_WEB_FULL_WORKER_IMAGE` selects another worker image. The router removes its workers on SIGINT or SIGTERM. After an ungraceful host crash, containers named `piweb-full-*` may need manual removal.
+
+Run `node examples/hosted-piweb/smoke.mjs` for an isolated, no-cost end-to-end check using Pi's faux provider. It starts and removes two temporary workers; it does not call a paid provider.
+
+Run `node examples/hosted-piweb/live.mjs` to send one short request through a real host provider. This may consume provider credits. It selects the first available model unless both `PI_WEB_LIVE_PROVIDER` and `PI_WEB_LIVE_MODEL` are set.
