@@ -23,7 +23,7 @@ test("a browser keeps its allowance after its worker and router are replaced", a
       await runtimes.storeHostedCredential(id, "hosted-faux", { type: "api_key", key: "fixture" });
     },
     async startHostedWorker({ gateway }) {
-      const server = createServer((_req, res) => res.end("worker"));
+      const server = createServer((req, res) => res.end(req.url === "/api/default-cwd" ? JSON.stringify({ cwd: "/home/node/pi-cwd/20261211" }) : "worker"));
       await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
       const worker = { server, port: server.address().port, password: "fixture", gateway };
       workers.push(worker);

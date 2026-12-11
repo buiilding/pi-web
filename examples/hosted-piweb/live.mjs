@@ -20,6 +20,7 @@ try {
   const timeout = AbortSignal.timeout(120_000);
   const first = await fetch(`${base}/`, { redirect: "manual", signal: timeout });
   if (first.status !== 302) throw new Error(await first.text());
+  const cwd = new URL(first.headers.get("location"), base).searchParams.get("cwd");
   const cookie = first.headers.getSetCookie().find((item) => item.startsWith("pi_web_visitor="))?.split(";", 1)[0];
   assert.ok(cookie);
   heartbeatTimer = setInterval(() => {
@@ -28,7 +29,7 @@ try {
   const headers = { cookie, "content-type": "application/json" };
   const modelId = Buffer.from(JSON.stringify([selected.provider, selected.id])).toString("base64url");
   const create = await fetch(`${base}/api/agent/new`, { method: "POST", headers, signal: timeout,
-    body: JSON.stringify({ cwd: "/workspace", type: "ensure_session", provider: "pi-web-hosted", modelId }) });
+    body: JSON.stringify({ cwd, type: "ensure_session", provider: "pi-web-hosted", modelId }) });
   const state = await create.json();
   assert.equal(create.status, 200, JSON.stringify(state));
   const controller = new AbortController();

@@ -108,7 +108,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
       }
       const id = accountKey || (localPersistent ? localId : known ? supplied : token());
       const usageId = accountKey || (suppliedUsage && ID_PATTERN.test(suppliedUsage) ? suppliedUsage : token());
-      const storage = accountId ? { name: `piweb-full-account-${accountId.slice(0, 32)}`, workspace: `piweb-account-${accountId}-workspace`, home: `piweb-account-${accountId}-home` } : localPersistent;
+      const storage = accountId ? { name: `piweb-full-account-${accountId.slice(0, 32)}`, home: `piweb-account-${accountId}-home` } : localPersistent;
       const record = await ensureVisitor(id, usageId, storage);
       const newCookies = [];
       if (!accountKey && !known) newCookies.push(`${COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax`);
@@ -120,7 +120,12 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
         return;
       }
       if (req.method === "GET" && url.pathname === "/" && !url.search) {
-        res.writeHead(302, { Location: "/?cwd=%2Fworkspace", "Cache-Control": "no-store" }).end();
+        const response = await fetch(`http://127.0.0.1:${record.worker.port}/api/default-cwd`, {
+          method: "POST", headers: { cookie: `pi_web_session=${record.session}` }, signal: AbortSignal.timeout(10_000),
+        });
+        const result = await response.json();
+        if (!response.ok || typeof result.cwd !== "string") throw new Error("Unable to create the default directory");
+        res.writeHead(302, { Location: `/?cwd=${encodeURIComponent(result.cwd)}`, "Cache-Control": "no-store" }).end();
         return;
       }
       const forwarded = parts.filter((part) => !part.startsWith("pi_web_session=") && !part.startsWith("windie_account=") && !part.startsWith("windie_oauth=") && !part.startsWith(`${COOKIE}=`) && !part.startsWith(`${USAGE_COOKIE}=`));
@@ -163,10 +168,10 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const templateStorage = { name: "piweb-full-template", workspace: "piweb-template-workspace", home: "piweb-template-home" };
+  const templateStorage = { name: "piweb-full-template", home: "piweb-template-home" };
   const preparingTemplate = process.argv.includes("--template");
   const localPersistent = preparingTemplate ? templateStorage : process.argv.includes("--local-persistent")
-    ? { name: "piweb-full-local-persistent", workspace: "piweb-local-workspace", home: "piweb-local-home" }
+    ? { name: "piweb-full-local-persistent", home: "piweb-local-home" }
     : false;
   const accounts = createAccounts({ clientId: process.env.PI_WEB_GOOGLE_CLIENT_ID, clientSecret: process.env.PI_WEB_GOOGLE_CLIENT_SECRET, publicOrigin: process.env.PI_WEB_PUBLIC_ORIGIN });
   if (accounts && localPersistent) throw new Error("Google accounts cannot be combined with --local-persistent");

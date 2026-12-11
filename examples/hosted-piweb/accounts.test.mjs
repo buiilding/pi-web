@@ -44,27 +44,30 @@ try {
   const cookieB = `windie_account=${secretB}`;
   const a = (path, options = {}) => fetch(`${base}${path}`, { ...options, headers: { ...options.headers, cookie: cookieA }, signal: AbortSignal.timeout(90_000) });
   const b = (path, options = {}) => fetch(`${base}${path}`, { ...options, headers: { ...options.headers, cookie: cookieB }, signal: AbortSignal.timeout(90_000) });
-  assert.equal((await a("/", { redirect: "manual" })).status, 302);
+  const first = await a("/", { redirect: "manual" });
+  assert.equal(first.status, 302);
+  const cwd = new URL(first.headers.get("location"), base).searchParams.get("cwd");
+  assert.match(cwd, /^\/home\/node\/pi-cwd\/\d{8}$/);
   assert.equal((await b("/", { redirect: "manual" })).status, 302);
-  for (const request of [a, b]) assert.equal((await request("/api/cwd/validate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd: "/workspace" }) })).status, 200);
+  for (const request of [a, b]) assert.equal((await request("/api/cwd/validate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd }) })).status, 200);
   const upload = new FormData();
   upload.append("files", new Blob(["account A data"]), "private.txt");
-  assert.equal((await a("/api/files/workspace?type=upload", { method: "POST", body: upload })).status, 200);
-  assert.notEqual((await b("/api/files/workspace/private.txt?type=read")).status, 200);
+  assert.equal((await a(`/api/files${cwd}?type=upload`, { method: "POST", body: upload })).status, 200);
+  assert.notEqual((await b(`/api/files${cwd}/private.txt?type=read`)).status, 200);
   assert.equal((await b("/api/hosted-auth/logout", { method: "POST", headers: { origin: "https://attacker.example" } })).status, 403);
   await app.close();
   app = undefined;
   base = await start();
   assert.equal((await a("/", { redirect: "manual" })).status, 302);
-  assert.equal((await a("/api/cwd/validate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd: "/workspace" }) })).status, 200);
-  assert.equal((await (await a("/api/files/workspace/private.txt?type=read")).json()).content, "account A data");
+  assert.equal((await a("/api/cwd/validate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd }) })).status, 200);
+  assert.equal((await (await a(`/api/files${cwd}/private.txt?type=read`)).json()).content, "account A data");
   assert.equal((await a("/api/hosted-auth/logout", { method: "POST", headers: { origin: options.publicOrigin } })).status, 204);
   assert.equal((await (await a("/api/hosted-account")).json()).signedIn, false);
-  assert.equal((await a("/api/files/workspace/private.txt?type=read")).status, 410);
+  assert.equal((await a(`/api/files${cwd}/private.txt?type=read`)).status, 410);
   console.log("HOSTED_ACCOUNTS_PASSED");
 } finally {
   if (app) await app.close();
-  for (const account of [accountA, accountB]) for (const kind of ["workspace", "home"]) {
+  for (const account of [accountA, accountB]) for (const kind of ["home"]) {
     try { execFileSync("docker", ["volume", "rm", `piweb-account-${account}-${kind}`], { stdio: "ignore" }); } catch {}
   }
   rmSync(dir, { recursive: true, force: true });

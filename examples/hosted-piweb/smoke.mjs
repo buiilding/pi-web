@@ -8,7 +8,7 @@ const app = createHostedRouter({
     const runtime = await runtimes.getHostedModelRuntime(id);
     const faux = fauxProvider({ provider: "hosted-faux", models: [{ id: "model" }] });
     faux.setResponses([
-      fauxAssistantMessage([fauxToolCall("bash", { command: "if grep -q fixture /home/node/.pi/agent/models.json; then printf leaked; else printf visitor-one; fi > /workspace/prototype.txt" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("bash", { command: "if grep -q fixture /home/node/.pi/agent/models.json; then printf leaked; else printf visitor-one; fi > prototype.txt" })], { stopReason: "toolUse" }),
       (context) => {
         assert.ok(context.messages.some((message) => message.role === "toolResult"));
         return fauxAssistantMessage([fauxText("streamed through hosted gateway")]);
@@ -23,6 +23,7 @@ const listen = () => new Promise((resolve) => app.server.listen(0, "127.0.0.1", 
 const timeout = AbortSignal.timeout(180_000);
 const jsonHeaders = { "content-type": "application/json" };
 let heartbeatTimer;
+let cwd;
 
 try {
   await listen();
@@ -30,7 +31,10 @@ try {
   async function newVisitor() {
     const response = await fetch(`${base}/`, { redirect: "manual", signal: timeout });
     assert.equal(response.status, 302);
-    assert.equal(response.headers.get("location"), "/?cwd=%2Fworkspace");
+    const visitorCwd = new URL(response.headers.get("location"), base).searchParams.get("cwd");
+    assert.match(visitorCwd, /^\/home\/node\/pi-cwd\/\d{8}$/);
+    if (cwd) assert.equal(visitorCwd, cwd);
+    else cwd = visitorCwd;
     const cookies = response.headers.getSetCookie();
     const visitorCookie = cookies.find((item) => item.startsWith("pi_web_visitor="))?.split(";", 1)[0];
     const usageCookie = cookies.find((item) => item.startsWith("pi_web_usage="))?.split(";", 1)[0];
@@ -49,7 +53,7 @@ try {
   assert.notEqual(visitorA, visitorB);
   const a = (path, options = {}) => fetch(`${base}${path}`, { ...options, headers: { ...options.headers, cookie: visitorA }, signal: timeout });
   const b = (path, options = {}) => fetch(`${base}${path}`, { ...options, headers: { ...options.headers, cookie: visitorB }, signal: timeout });
-  const page = await a("/?cwd=%2Fworkspace");
+  const page = await a(`/?cwd=${encodeURIComponent(cwd)}`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<html/i);
 
@@ -58,34 +62,34 @@ try {
   assert.equal((await (await a("/api/custom-instructions")).json()).instructions, "visitor A preference");
   assert.equal((await (await b("/api/custom-instructions")).json()).instructions, "");
   for (const visitor of [a, b]) {
-    assert.equal((await visitor("/api/cwd/validate", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ cwd: "/workspace" }) })).status, 200);
+    assert.equal((await visitor("/api/cwd/validate", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ cwd }) })).status, 200);
   }
-  assert.equal((await a("/api/files/workspace?type=mkdir", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ name: "visitor-folder" }) })).status, 200);
-  assert.notEqual((await b("/api/files/workspace/visitor-folder?type=list")).status, 200);
+  assert.equal((await a(`/api/files${cwd}?type=mkdir`, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ name: "visitor-folder" }) })).status, 200);
+  assert.notEqual((await b(`/api/files${cwd}/visitor-folder?type=list`)).status, 200);
   const upload = new FormData();
   upload.append("files", new Blob(["original"]), "editable.txt");
-  assert.equal((await a("/api/files/workspace/visitor-folder?type=upload", { method: "POST", body: upload })).status, 200);
-  const uploaded = await (await a("/api/files/workspace/visitor-folder/editable.txt?type=read")).json();
+  assert.equal((await a(`/api/files${cwd}/visitor-folder?type=upload`, { method: "POST", body: upload })).status, 200);
+  const uploaded = await (await a(`/api/files${cwd}/visitor-folder/editable.txt?type=read`)).json();
   assert.equal(uploaded.content, "original");
   assert.equal(uploaded.edit.editable, true);
-  assert.equal((await a("/api/files/workspace/visitor-folder/editable.txt?type=write", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ text: "edited", base: uploaded.edit.sha256 }) })).status, 200);
-  assert.equal((await (await a("/api/files/workspace/visitor-folder/editable.txt?type=read")).json()).content, "edited");
-  assert.notEqual((await b("/api/files/workspace/visitor-folder/editable.txt?type=read")).status, 200);
-  assert.equal((await a("/api/files/workspace/visitor-folder/editable.txt?type=move", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ destination: "/workspace/visitor-folder", name: "renamed.txt" }) })).status, 200);
-  assert.equal((await a("/api/files/workspace/visitor-folder/renamed.txt?type=delete", { method: "POST", headers: jsonHeaders, body: "{}" })).status, 200);
-  assert.notEqual((await a("/api/files/workspace/visitor-folder/renamed.txt?type=read")).status, 200);
+  assert.equal((await a(`/api/files${cwd}/visitor-folder/editable.txt?type=write`, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ text: "edited", base: uploaded.edit.sha256 }) })).status, 200);
+  assert.equal((await (await a(`/api/files${cwd}/visitor-folder/editable.txt?type=read`)).json()).content, "edited");
+  assert.notEqual((await b(`/api/files${cwd}/visitor-folder/editable.txt?type=read`)).status, 200);
+  assert.equal((await a(`/api/files${cwd}/visitor-folder/editable.txt?type=move`, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ destination: `${cwd}/visitor-folder`, name: "renamed.txt" }) })).status, 200);
+  assert.equal((await a(`/api/files${cwd}/visitor-folder/renamed.txt?type=delete`, { method: "POST", headers: jsonHeaders, body: "{}" })).status, 200);
+  assert.notEqual((await a(`/api/files${cwd}/visitor-folder/renamed.txt?type=read`)).status, 200);
 
   const modelId = Buffer.from(JSON.stringify(["hosted-faux", "model"])).toString("base64url");
-  const create = await a("/api/agent/new", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ cwd: "/workspace", type: "ensure_session", provider: "pi-web-hosted", modelId }) });
+  const create = await a("/api/agent/new", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ cwd, type: "ensure_session", provider: "pi-web-hosted", modelId }) });
   const created = await create.json();
   assert.equal(create.status, 200, JSON.stringify(created));
   assert.equal(created.model.provider, "pi-web-hosted");
   assert.equal(created.model.modelId, modelId);
-  for (const path of ["/api/skills?cwd=%2Fworkspace", "/api/plugins?cwd=%2Fworkspace", "/api/mcp?cwd=%2Fworkspace"]) {
+  for (const path of [`/api/skills?cwd=${encodeURIComponent(cwd)}`, `/api/plugins?cwd=${encodeURIComponent(cwd)}`, `/api/mcp?cwd=${encodeURIComponent(cwd)}`]) {
     const response = await a(path);
     assert.equal(response.status, 200, `${path}: ${await response.text()}`);
   }
-  const terminalResponse = await a("/api/terminal", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ cwd: "/workspace" }) });
+  const terminalResponse = await a("/api/terminal", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ cwd }) });
   const terminal = await terminalResponse.json();
   assert.equal(terminalResponse.status, 200, JSON.stringify(terminal));
   const terminalAbort = new AbortController();
@@ -125,12 +129,12 @@ try {
   assert.equal((await (await a("/api/hosted-usage")).json()).used, 2);
   assert.equal((await (await b("/api/hosted-usage")).json()).used, 0);
   streamAbort.abort();
-  const file = await a("/api/files/workspace/prototype.txt?type=read");
+  const file = await a(`/api/files${cwd}/prototype.txt?type=read`);
   assert.equal(file.status, 200);
   const fileData = await file.json();
   assert.equal(fileData.content, "visitor-one");
   assert.equal(fileData.edit.editable, true);
-  const otherFile = await b("/api/files/workspace/prototype.txt?type=read");
+  const otherFile = await b(`/api/files${cwd}/prototype.txt?type=read`);
   assert.notEqual(otherFile.status, 200);
   const sessions = await b("/api/sessions");
   assert.equal(sessions.status, 200);

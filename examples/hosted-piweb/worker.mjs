@@ -15,8 +15,8 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
     "--network", network, "--publish", "127.0.0.1::30141",
     "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m,uid=1000,gid=1000,mode=0700",
     ...(localPersistent
-      ? ["--mount", `type=volume,src=${localPersistent.workspace},dst=/workspace`, "--mount", `type=volume,src=${localPersistent.home},dst=/home/node`]
-      : ["--tmpfs", "/workspace:rw,nosuid,nodev,size=256m,uid=1000,gid=1000,mode=0700", "--tmpfs", "/home/node:rw,nosuid,nodev,size=256m,uid=1000,gid=1000,mode=0700"]),
+      ? ["--mount", `type=volume,src=${localPersistent.home},dst=/home/node`]
+      : ["--tmpfs", "/home/node:rw,nosuid,nodev,size=256m,uid=1000,gid=1000,mode=0700"]),
     "--tmpfs", "/app/.next:rw,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=0700",
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "256", "--memory", "1536m",
     "--cpus", "2", "--env", `PI_WEB_PASSWORD=${password}`, "--env", "PI_WEB_ALLOWED_HOSTS=windieos.com,www.windieos.com", "--env", "PI_WEB_HOSTED_PROVIDER=pi-web-hosted", "--env", "PI_WEB_SKIP_VERSION_CHECK=1", image];
@@ -29,8 +29,8 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
         try { return JSON.parse((await execFile("docker", ["volume", "inspect", volume])).stdout)[0]; }
         catch (error) { if (error.code === 1) return null; throw error; }
       };
-      const [home, workspace] = await Promise.all([inspect(localPersistent.home), inspect(localPersistent.workspace)]);
-      if (!home && !workspace) {
+      const home = await inspect(localPersistent.home);
+      if (!home) {
         await execFile("docker", ["volume", "create", "--label", "windie.template-init=1", localPersistent.home]);
         initialize = true;
       } else if (home?.Labels?.["windie.template-init"] === "1") {
@@ -38,9 +38,7 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
       }
     }
     if (localPersistent) {
-      for (const volume of [localPersistent.workspace, localPersistent.home]) {
-        await execFile("docker", ["run", "--rm", "--network", "none", "--user", "root", "--mount", `type=volume,src=${volume},dst=/data`, "--entrypoint", "chown", image, "1000:1000", "/data"], { timeout: 60_000 });
-      }
+      await execFile("docker", ["run", "--rm", "--network", "none", "--user", "root", "--mount", `type=volume,src=${localPersistent.home},dst=/data`, "--entrypoint", "chown", image, "1000:1000", "/data"], { timeout: 60_000 });
     }
     await execFile("docker", args, { timeout: 60_000 });
     started = true;
@@ -52,10 +50,10 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
         catch (error) { if (error.code !== 1) throw error; }
       }
       if (!initialized) {
-        for (const [kind, target] of [["home", "/home/node"], ["workspace", "/workspace"]]) {
-          const excludes = kind === "home" ? ["--exclude=./.npm/_cacache", "--exclude=./.pi/agent/auth.json", "--exclude=./.pi/agent/mcp-auth.json", "--exclude=./.pi/agent/sessions", "--exclude=./.windie-template-initialized"] : [];
-          const source = spawn("docker", ["run", "--rm", "--network", "none", "--mount", `type=volume,src=${template[kind]},dst=/template,readonly`, "--entrypoint", "tar", image, "-C", "/template", ...excludes, "-cf", "-", "."], { stdio: ["ignore", "pipe", "pipe"] });
-          const destination = spawn("docker", ["exec", "-i", name, "tar", "-C", target, "-xf", "-"], { stdio: ["pipe", "ignore", "pipe"] });
+        {
+          const excludes = ["--exclude=./.npm/_cacache", "--exclude=./.pi/agent/auth.json", "--exclude=./.pi/agent/mcp-auth.json", "--exclude=./.pi/agent/sessions", "--exclude=./.windie-template-initialized"];
+          const source = spawn("docker", ["run", "--rm", "--network", "none", "--mount", `type=volume,src=${template.home},dst=/template,readonly`, "--entrypoint", "tar", image, "-C", "/template", ...excludes, "-cf", "-", "."], { stdio: ["ignore", "pipe", "pipe"] });
+          const destination = spawn("docker", ["exec", "-i", name, "tar", "-C", "/home/node", "-xf", "-"], { stdio: ["pipe", "ignore", "pipe"] });
           const wait = (child) => new Promise((resolve, reject) => {
             let stderr = "";
             child.stderr.on("data", (chunk) => { stderr += chunk; });
