@@ -1820,7 +1820,6 @@ export function AppShell() {
         onRunningSessionIdsChange={handleRunningSessionIdsChange}
         onSessionsChange={handleSessionsChange}
       />
-      <HostedUsage />
       <div style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
         {([
           ["models", translate("common.models")],
@@ -1870,6 +1869,7 @@ export function AppShell() {
           <span>{translate("common.settings")}</span>
         </button>
       </div>
+      <HostedUsage />
     </>
   );
 

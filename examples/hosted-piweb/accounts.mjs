@@ -25,6 +25,7 @@ export function createAccounts({ clientId, clientSecret, publicOrigin, databaseP
   const db = new DatabaseSync(dbPath);
   if (dbPath !== ":memory:") chmodSync(dbPath, 0o600);
   db.exec("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)");
+  db.exec("CREATE TABLE IF NOT EXISTS account_profiles (account TEXT PRIMARY KEY, display_name TEXT)");
   const pending = new Map();
   const cookie = (name, value, age) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure}`;
 
@@ -37,7 +38,9 @@ export function createAccounts({ clientId, clientSecret, publicOrigin, databaseP
   async function handle(req, res, url, parts) {
     const get = (name) => parts.find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1);
     if (url.pathname === "/api/hosted-account" && req.method === "GET") {
-      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ enabled: true, signedIn: Boolean(account(get("windie_account"))), signInUrl: `${publicOrigin}/api/hosted-auth/google` }));
+      const id = account(get("windie_account"));
+      const profile = id ? db.prepare("SELECT display_name FROM account_profiles WHERE account = ?").get(id) : null;
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ enabled: true, signedIn: Boolean(id), displayName: profile?.display_name || null, signInUrl: `${publicOrigin}/api/hosted-auth/google` }));
       return true;
     }
     if (url.pathname === "/api/hosted-auth/google" && req.method === "GET") {
@@ -47,7 +50,7 @@ export function createAccounts({ clientId, clientSecret, publicOrigin, databaseP
       const verifier = random();
       pending.set(state, { nonce, verifier, expires: Date.now() + FLOW_AGE });
       const challenge = createHash("sha256").update(verifier).digest("base64url");
-      const location = oauth.generateAuthUrl({ scope: ["openid"], state, nonce, code_challenge_method: "S256", code_challenge: challenge });
+      const location = oauth.generateAuthUrl({ scope: ["openid", "profile"], state, nonce, code_challenge_method: "S256", code_challenge: challenge, ...(url.searchParams.get("switch") === "1" ? { prompt: "select_account" } : {}) });
       res.writeHead(302, { Location: location, "Set-Cookie": cookie("windie_oauth", state, 600), "Cache-Control": "no-store" }).end();
       return true;
     }
@@ -69,7 +72,12 @@ export function createAccounts({ clientId, clientSecret, publicOrigin, databaseP
         if (!identity?.sub || identity.nonce !== flow.nonce) throw new Error("Invalid identity");
         const session = random();
         db.prepare("DELETE FROM sessions WHERE expires <= ?").run(Date.now());
-        db.prepare("INSERT INTO sessions (token_hash, account, expires) VALUES (?, ?, ?)").run(hash(session), hash(`google:${identity.sub}`), Date.now() + SESSION_AGE * 1000);
+        const accountId = hash(`google:${identity.sub}`);
+        const displayName = typeof identity.name === "string" ? identity.name.trim().slice(0, 120) : null;
+        db.prepare("INSERT INTO account_profiles (account, display_name) VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET display_name = excluded.display_name").run(accountId, displayName || null);
+        db.prepare("INSERT INTO sessions (token_hash, account, expires) VALUES (?, ?, ?)").run(hash(session), accountId, Date.now() + SESSION_AGE * 1000);
+        const previousSession = get("windie_account");
+        if (previousSession) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hash(previousSession));
         res.writeHead(303, { Location: "/", "Set-Cookie": [cookie("windie_account", session, SESSION_AGE), cookie("windie_oauth", "", 0), cookie("pi_web_visitor", "", 0)], "Cache-Control": "no-store" }).end();
       } catch (error) {
         console.error("Google sign-in failed:", error instanceof Error ? error.message : error);
