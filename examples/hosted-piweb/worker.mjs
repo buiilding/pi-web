@@ -17,7 +17,7 @@ export async function startWorker({ gateway, models, image }) {
     "--tmpfs", "/home/node:rw,nosuid,nodev,size=256m,uid=1000,gid=1000,mode=0700",
     "--tmpfs", "/app/.next:rw,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=0700",
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "256", "--memory", "1536m",
-    "--cpus", "2", "--env", `PI_WEB_PASSWORD=${password}`, "--env", "PI_WEB_HOSTED_PROVIDER=pi-web-hosted", "--env", "PI_WEB_SKIP_VERSION_CHECK=1", image];
+    "--cpus", "2", "--env", `PI_WEB_PASSWORD=${password}`, "--env", "PI_WEB_ALLOWED_HOSTS=windieos.com", "--env", "PI_WEB_HOSTED_PROVIDER=pi-web-hosted", "--env", "PI_WEB_SKIP_VERSION_CHECK=1", image];
   let started = false;
   try {
     await execFile("docker", args, { timeout: 60_000 });
