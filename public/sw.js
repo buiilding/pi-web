@@ -11,7 +11,8 @@ const PRECACHE_URLS = [
 // A reachable port backed by a dead upstream accepts the connection and then
 // never answers: fetch() neither resolves nor rejects, so the navigation hangs
 // forever instead of falling back to offline.html. Bound every network wait.
-const NAVIGATION_TIMEOUT_MS = 8000;
+// Hosted workers may need time to start before the server can respond.
+const NAVIGATION_TIMEOUT_MS = 30000;
 const ASSET_TIMEOUT_MS = 8000;
 
 self.addEventListener("install", (event) => {

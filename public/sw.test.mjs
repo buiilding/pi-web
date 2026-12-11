@@ -290,7 +290,9 @@ test("a stalled navigation falls back to offline.html", async () => {
   try {
     const { pending } = dispatchFetch("https://pi.test/", { mode: "navigate" });
     await flushMicrotasks();
-    mock.timers.tick(8000);
+    mock.timers.tick(12000);
+    assert.equal(wasAborted(), false, "worker startup can take longer than eight seconds");
+    mock.timers.tick(18000);
     const response = await pending;
 
     assert.equal(wasAborted(), true, "a hung upstream must be aborted, not awaited forever");
