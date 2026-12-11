@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { startWorker, stopWorker } from "./worker.mjs";
+import { createAccounts } from "./accounts.mjs";
 
 const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() }, interopDefault: true });
 const gateway = await jiti.import("../../lib/hosted-model-gateway.ts");
@@ -16,12 +17,15 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const DEFAULT_IMAGE = "pi-web-full-worker:prototype";
 const PRESENCE_TIMEOUT_MS = 15_000;
 
-export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, startHostedWorker = startWorker, stopHostedWorker = stopWorker } = {}) {
+export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, startHostedWorker = startWorker, stopHostedWorker = stopWorker, localPersistent = false, accounts = null } = {}) {
   const visitors = new Map();
   const creating = new Map();
+  const stopping = new Map();
   const token = () => randomBytes(32).toString("base64url");
+  const localId = token();
 
-  async function ensureVisitor(id, usageId) {
+  async function ensureVisitor(id, usageId, storage) {
+    if (stopping.has(id)) await stopping.get(id);
     const current = visitors.get(id);
     if (current) return current;
     const pending = creating.get(id);
@@ -41,7 +45,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
           reasoning: model.reasoning, input: model.input, cost: model.cost,
           contextWindow: model.contextWindow, maxTokens: model.maxTokens, thinkingLevelMap: model.thinkingLevelMap,
         }));
-        const worker = await startHostedWorker({ gateway: key, models, image });
+        const worker = await startHostedWorker({ gateway: key, models, image, localPersistent: storage });
         const record = { worker, gateway: key, usageId, session: createWebSessionToken(worker.password), lastHeartbeat: Date.now() };
         visitors.set(id, record);
         return record;
@@ -59,9 +63,13 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
     const record = visitors.get(id);
     if (!record) return;
     visitors.delete(id);
-    gateway.unregisterHostedGateway(record.gateway.token);
-    await stopHostedWorker(record.worker);
-    await runtimes.removeHostedModelRuntime(id);
+    const stop = (async () => {
+      gateway.unregisterHostedGateway(record.gateway.token);
+      await stopHostedWorker(record.worker);
+      await runtimes.removeHostedModelRuntime(id);
+    })();
+    stopping.set(id, stop);
+    try { await stop; } finally { stopping.delete(id); }
   }
 
   const timer = setInterval(() => {
@@ -77,25 +85,34 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
       const supplied = parts.find((part) => part.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
       const suppliedUsage = parts.find((part) => part.startsWith(`${USAGE_COOKIE}=`))?.slice(USAGE_COOKIE.length + 1);
       const url = new URL(req.url ?? "/", "http://localhost");
+      if (accounts && await accounts.handle(req, res, url, parts)) return;
+      if (!accounts && url.pathname === "/api/hosted-account" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ enabled: false, signedIn: false }));
+        return;
+      }
+      const accountCookie = parts.find((part) => part.startsWith("windie_account="))?.slice("windie_account=".length);
+      const accountId = accounts?.account(accountCookie);
+      const accountKey = accountId ? `account-${accountId}` : null;
       if (url.pathname === "/api/hosted-presence" && req.method === "POST") {
-        const current = supplied && ID_PATTERN.test(supplied) ? visitors.get(supplied) : undefined;
+        const current = accountKey ? visitors.get(accountKey) : supplied && ID_PATTERN.test(supplied) ? visitors.get(supplied) : undefined;
         if (!current) { res.writeHead(410).end(); return; }
         current.lastHeartbeat = Date.now();
         res.writeHead(204, { "Cache-Control": "no-store" }).end();
         return;
       }
-      const known = supplied && ID_PATTERN.test(supplied) && (visitors.has(supplied) || creating.has(supplied));
+      const known = accountKey ? visitors.has(accountKey) || creating.has(accountKey) : supplied && ID_PATTERN.test(supplied) && (visitors.has(supplied) || creating.has(supplied));
       // Background polls from an expired tab must not silently create a new worker.
       if (!known && (req.method !== "GET" || url.pathname !== "/")) {
         res.writeHead(410, { "Cache-Control": "no-store" }).end();
         return;
       }
-      const id = known ? supplied : token();
-      const usageId = suppliedUsage && ID_PATTERN.test(suppliedUsage) ? suppliedUsage : token();
-      const record = await ensureVisitor(id, usageId);
+      const id = accountKey || (localPersistent ? localId : known ? supplied : token());
+      const usageId = accountKey || (suppliedUsage && ID_PATTERN.test(suppliedUsage) ? suppliedUsage : token());
+      const storage = accountId ? { name: `piweb-full-account-${accountId.slice(0, 32)}`, workspace: `piweb-account-${accountId}-workspace`, home: `piweb-account-${accountId}-home` } : localPersistent;
+      const record = await ensureVisitor(id, usageId, storage);
       const newCookies = [];
-      if (!known) newCookies.push(`${COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax`);
-      if (suppliedUsage !== record.usageId) newCookies.push(`${USAGE_COOKIE}=${record.usageId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`);
+      if (!accountKey && !known) newCookies.push(`${COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax`);
+      if (!accountKey && suppliedUsage !== record.usageId) newCookies.push(`${USAGE_COOKIE}=${record.usageId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`);
       if (newCookies.length) res.setHeader("Set-Cookie", newCookies);
       if (url.pathname === "/api/hosted-usage" && req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -106,7 +123,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
         res.writeHead(302, { Location: "/?cwd=%2Fworkspace", "Cache-Control": "no-store" }).end();
         return;
       }
-      const forwarded = parts.filter((part) => !part.startsWith("pi_web_session=") && !part.startsWith(`${COOKIE}=`) && !part.startsWith(`${USAGE_COOKIE}=`));
+      const forwarded = parts.filter((part) => !part.startsWith("pi_web_session=") && !part.startsWith("windie_account=") && !part.startsWith("windie_oauth=") && !part.startsWith(`${COOKIE}=`) && !part.startsWith(`${USAGE_COOKIE}=`));
       forwarded.push(`pi_web_session=${record.session}`);
       const headers = { ...req.headers, cookie: forwarded.join("; ") };
       delete headers.authorization;
@@ -115,7 +132,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
       delete headers["x-forwarded-for"];
       const upstream = httpRequest({ hostname: "127.0.0.1", port: record.worker.port, path: req.url, method: req.method, headers }, (response) => {
         const responseHeaders = { ...response.headers };
-        const cookies = responseHeaders["set-cookie"]?.filter((value) => !value.startsWith("pi_web_session="));
+        const cookies = responseHeaders["set-cookie"]?.filter((value) => !["pi_web_session=", "windie_account=", "windie_oauth=", `${COOKIE}=`, `${USAGE_COOKIE}=`].some((prefix) => value.startsWith(prefix)));
         if (cookies?.length) responseHeaders["set-cookie"] = cookies;
         else delete responseHeaders["set-cookie"];
         if (newCookies.length) responseHeaders["set-cookie"] = [...(responseHeaders["set-cookie"] ?? []), ...newCookies];
@@ -139,12 +156,19 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
       if (server.listening) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
       await Promise.allSettled([...creating.values()]);
       await Promise.all([...visitors.keys()].map(removeVisitor));
+      await Promise.allSettled([...stopping.values()]);
+      accounts?.close();
     },
   };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const app = createHostedRouter({ image: process.env.PI_WEB_FULL_WORKER_IMAGE || DEFAULT_IMAGE });
+  const localPersistent = process.argv.includes("--local-persistent")
+    ? { name: "piweb-full-local-persistent", workspace: "piweb-local-workspace", home: "piweb-local-home" }
+    : false;
+  const accounts = createAccounts({ clientId: process.env.PI_WEB_GOOGLE_CLIENT_ID, clientSecret: process.env.PI_WEB_GOOGLE_CLIENT_SECRET, publicOrigin: process.env.PI_WEB_PUBLIC_ORIGIN });
+  if (accounts && localPersistent) throw new Error("Google accounts cannot be combined with --local-persistent");
+  const app = createHostedRouter({ image: process.env.PI_WEB_FULL_WORKER_IMAGE || DEFAULT_IMAGE, localPersistent, accounts });
   const port = Number(process.env.PI_WEB_HOSTED_PORT || 30142);
   app.server.listen(port, "127.0.0.1", () => console.log(`Hosted Pi Web prototype: http://127.0.0.1:${port}`));
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { void app.close().finally(() => process.exit(0)); });
