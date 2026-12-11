@@ -53,7 +53,7 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
       }
       if (!initialized) {
         for (const [kind, target] of [["home", "/home/node"], ["workspace", "/workspace"]]) {
-          const excludes = kind === "home" ? ["--exclude=./.pi/agent/auth.json", "--exclude=./.pi/agent/mcp-auth.json", "--exclude=./.pi/agent/sessions", "--exclude=./.windie-template-initialized"] : [];
+          const excludes = kind === "home" ? ["--exclude=./.npm/_cacache", "--exclude=./.pi/agent/auth.json", "--exclude=./.pi/agent/mcp-auth.json", "--exclude=./.pi/agent/sessions", "--exclude=./.windie-template-initialized"] : [];
           const source = spawn("docker", ["run", "--rm", "--network", "none", "--mount", `type=volume,src=${template[kind]},dst=/template,readonly`, "--entrypoint", "tar", image, "-C", "/template", ...excludes, "-cf", "-", "."], { stdio: ["ignore", "pipe", "pipe"] });
           const destination = spawn("docker", ["exec", "-i", name, "tar", "-C", target, "-xf", "-"], { stdio: ["pipe", "ignore", "pipe"] });
           const wait = (child) => new Promise((resolve, reject) => {

@@ -19,10 +19,12 @@ const stop = async () => { await stopWorker(worker); worker = undefined; };
 try {
   await start(template, false);
   run('const fs=require("fs");fs.mkdirSync("/home/node/.pi/agent/skills/test",{recursive:true});fs.mkdirSync("/home/node/.pi/agent/sessions",{recursive:true});fs.writeFileSync("/home/node/.pi/agent/skills/test/SKILL.md","---\\nname: test\\ndescription: A test skill\\n---\\n\\nInstructions");fs.writeFileSync("/home/node/.pi/agent/auth.json","secret");fs.writeFileSync("/home/node/.pi/agent/mcp-auth.json","secret");fs.writeFileSync("/home/node/.pi/agent/sessions/private","private");fs.writeFileSync("/home/node/.pi/agent/mcp.json",JSON.stringify({mcpServers:{fixture:{command:"node",args:["server.js"]}}}));fs.writeFileSync("/home/node/.pi/agent/settings.json",JSON.stringify({steeringMode:"all"}));fs.writeFileSync("/workspace/default.txt","first");');
+  run('const fs=require("fs");fs.mkdirSync("/home/node/.npm/_cacache",{recursive:true});fs.writeFileSync("/home/node/.npm/_cacache/large","");fs.truncateSync("/home/node/.npm/_cacache/large",300*1024*1024);fs.mkdirSync("/home/node/.npm/_npx",{recursive:true});fs.writeFileSync("/home/node/.npm/_npx/keep","runtime");');
   await stop();
   await start(false);
   assert.equal(run('const fs=require("fs");process.stdout.write(fs.readFileSync("/workspace/default.txt"))'), "first");
   assert.equal(run('const fs=require("fs");process.stdout.write(String(fs.existsSync("/home/node/.pi/agent/auth.json")||fs.existsSync("/home/node/.pi/agent/mcp-auth.json")||fs.existsSync("/home/node/.pi/agent/sessions/private")))'), "false");
+  assert.equal(run('const fs=require("fs");process.stdout.write(String(fs.existsSync("/home/node/.npm/_cacache"))+":"+fs.readFileSync("/home/node/.npm/_npx/keep"))'), "false:runtime");
   const auth = { authorization: `Basic ${Buffer.from(`pi:${worker.password}`).toString("base64")}` };
   const validate = await fetch(`http://127.0.0.1:${worker.port}/api/cwd/validate`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ cwd: "/workspace" }) });
   assert.equal(validate.status, 200, await validate.text());
