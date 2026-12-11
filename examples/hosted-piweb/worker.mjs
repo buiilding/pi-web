@@ -6,6 +6,14 @@ import { pipeline } from "node:stream/promises";
 const execFile = promisify(execFileCallback);
 
 export async function startWorker({ gateway, models, image, localPersistent = false, template = false }) {
+  const startedAt = performance.now();
+  let phaseAt = startedAt;
+  const timings = {};
+  const finishPhase = (phase) => {
+    const now = performance.now();
+    timings[phase] = Math.round(now - phaseAt);
+    phaseAt = now;
+  };
   const network = process.env.PI_WEB_WORKER_NETWORK;
   const address = process.env.PI_WEB_GATEWAY_BIND;
   if (!network || !address) throw new Error("Set PI_WEB_WORKER_NETWORK and PI_WEB_GATEWAY_BIND");
@@ -40,8 +48,10 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
     if (localPersistent) {
       await execFile("docker", ["run", "--rm", "--network", "none", "--user", "root", "--mount", `type=volume,src=${localPersistent.home},dst=/data`, "--entrypoint", "chown", image, "1000:1000", "/data"], { timeout: 60_000 });
     }
+    finishPhase("storage_ms");
     await execFile("docker", args, { timeout: 60_000 });
     started = true;
+    finishPhase("container_ms");
     if (template && initialize) {
       // The marker is outside the user's volumes so account edits cannot reset initialization.
       let initialized = false;
@@ -70,6 +80,7 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
         seeded = true;
       }
     }
+    finishPhase("template_ms");
     const modelConfig = { providers: { "pi-web-hosted": {
       name: "Windie", baseUrl: `http://${address}:${gateway.port}/v1`, api: "pi-messages", apiKey: gateway.token, models,
     } } };
@@ -85,6 +96,7 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
       child.stdin.end(JSON.stringify({ models: modelConfig, settings, seeded }));
     });
     if (seeded && localPersistent) await execFile("docker", ["run", "--rm", "--network", "none", "--user", "root", "--mount", `type=volume,src=${localPersistent.home}-template-state,dst=/state`, "--entrypoint", "touch", image, "/state/initialized"]);
+    finishPhase("configuration_ms");
     await execFile("docker", ["exec", "-d", "--workdir", "/app", name, "node", "bin/pi-web.js"], { timeout: 30_000 });
     const { stdout } = await execFile("docker", ["port", name, "30141/tcp"], { timeout: 30_000 });
     const match = /^127\.0\.0\.1:(\d+)\s*$/.exec(stdout);
@@ -101,6 +113,8 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
     }
     const verifyRotation = 'const fs=require("node:fs");const read=p=>JSON.parse(fs.readFileSync(p,"utf8")).preview.previewModeId;process.exit(read("/app/.next/prerender-manifest.json")===read("/app/.next-seed/prerender-manifest.json")?1:0)';
     await execFile("docker", ["exec", name, "node", "-e", verifyRotation], { timeout: 10_000 });
+    finishPhase("pi_web_ready_ms");
+    console.log(`${new Date().toISOString()} hosted worker startup ${JSON.stringify({ kind: localPersistent ? "persistent" : "guest", template: seeded ? "copied" : "not copied", ...timings, total_ms: Math.round(performance.now() - startedAt) })}`);
     return { name, port, password };
   } catch (error) {
     if (started) await execFile("docker", ["rm", "-f", name], { timeout: 30_000 }).catch(() => {});

@@ -27,6 +27,8 @@ node examples/hosted-piweb/router.mjs
 
 Open `http://127.0.0.1:30142/`. The first request builds a worker and may take a little while. `PI_WEB_HOSTED_PORT` changes the router port; `PI_WEB_FULL_WORKER_IMAGE` selects another worker image. The router removes its workers on SIGINT or SIGTERM. After an ungraceful host crash, containers named `piweb-full-*` may need manual removal.
 
+Startup logs show elapsed milliseconds for host gateway/model setup, worker storage, container creation, template setup, worker configuration, Pi Web readiness, and the default directory request. `hosted initial request` total covers the server response to the initial request, not browser rendering. When the router is started with output redirected to `/tmp/piweb-router.log`, inspect it with `tail -n 30 /tmp/piweb-router.log`.
+
 For a single local persistence experiment, start the router with `node examples/hosted-piweb/router.mjs --local-persistent`. This uses the Docker volume `piweb-local-home` across worker and router restarts. Every visitor to this router shares that home; it has no account authentication and must not be exposed publicly. The normal anonymous mode stays temporary. Browser-local preferences and software outside the home volume are not preserved. Back up the volume separately.
 
 ## New-user template

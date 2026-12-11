@@ -32,6 +32,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
     if (pending) return pending;
     if (visitors.size + creating.size >= 4) throw new Error("Visitor capacity is full");
     const creation = (async () => {
+      const startedAt = performance.now();
       await prepareVisitor?.(id, runtimes);
       const key = await gateway.registerHostedGateway(id, usageId);
       try {
@@ -45,7 +46,10 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
           reasoning: model.reasoning, input: model.input, cost: model.cost,
           contextWindow: model.contextWindow, maxTokens: model.maxTokens, thinkingLevelMap: model.thinkingLevelMap,
         }));
+        const workerStartedAt = performance.now();
         const worker = await startHostedWorker({ gateway: key, models, image, localPersistent: storage, template });
+        const readyAt = performance.now();
+        console.log(`${new Date().toISOString()} hosted router startup ${JSON.stringify({ gateway_models_ms: Math.round(workerStartedAt - startedAt), worker_ms: Math.round(readyAt - workerStartedAt), total_ms: Math.round(readyAt - startedAt) })}`);
         const record = { worker, gateway: key, usageId, session: createWebSessionToken(worker.password), lastHeartbeat: Date.now() };
         visitors.set(id, record);
         return record;
@@ -80,6 +84,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
   timer.unref();
 
   const server = createServer((req, res) => {
+    const requestStartedAt = performance.now();
     void (async () => {
       const parts = (req.headers.cookie ?? "").split(";").map((part) => part.trim());
       const supplied = parts.find((part) => part.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
@@ -120,11 +125,13 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
         return;
       }
       if (req.method === "GET" && url.pathname === "/" && !url.search) {
+        const directoryStartedAt = performance.now();
         const response = await fetch(`http://127.0.0.1:${record.worker.port}/api/default-cwd`, {
           method: "POST", headers: { cookie: `pi_web_session=${record.session}` }, signal: AbortSignal.timeout(10_000),
         });
         const result = await response.json();
         if (!response.ok || typeof result.cwd !== "string") throw new Error("Unable to create the default directory");
+        console.log(`${new Date().toISOString()} hosted initial request ${JSON.stringify({ default_directory_ms: Math.round(performance.now() - directoryStartedAt), total_ms: Math.round(performance.now() - requestStartedAt) })}`);
         res.writeHead(302, { Location: `/?cwd=${encodeURIComponent(result.cwd)}`, "Cache-Control": "no-store" }).end();
         return;
       }
