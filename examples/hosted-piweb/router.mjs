@@ -17,7 +17,7 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const DEFAULT_IMAGE = "pi-web-full-worker:prototype";
 const PRESENCE_TIMEOUT_MS = 15_000;
 
-export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, startHostedWorker = startWorker, stopHostedWorker = stopWorker, localPersistent = false, accounts = null } = {}) {
+export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, startHostedWorker = startWorker, stopHostedWorker = stopWorker, localPersistent = false, accounts = null, template = false } = {}) {
   const visitors = new Map();
   const creating = new Map();
   const stopping = new Map();
@@ -45,7 +45,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
           reasoning: model.reasoning, input: model.input, cost: model.cost,
           contextWindow: model.contextWindow, maxTokens: model.maxTokens, thinkingLevelMap: model.thinkingLevelMap,
         }));
-        const worker = await startHostedWorker({ gateway: key, models, image, localPersistent: storage });
+        const worker = await startHostedWorker({ gateway: key, models, image, localPersistent: storage, template });
         const record = { worker, gateway: key, usageId, session: createWebSessionToken(worker.password), lastHeartbeat: Date.now() };
         visitors.set(id, record);
         return record;
@@ -163,12 +163,15 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const localPersistent = process.argv.includes("--local-persistent")
+  const templateStorage = { name: "piweb-full-template", workspace: "piweb-template-workspace", home: "piweb-template-home" };
+  const preparingTemplate = process.argv.includes("--template");
+  const localPersistent = preparingTemplate ? templateStorage : process.argv.includes("--local-persistent")
     ? { name: "piweb-full-local-persistent", workspace: "piweb-local-workspace", home: "piweb-local-home" }
     : false;
   const accounts = createAccounts({ clientId: process.env.PI_WEB_GOOGLE_CLIENT_ID, clientSecret: process.env.PI_WEB_GOOGLE_CLIENT_SECRET, publicOrigin: process.env.PI_WEB_PUBLIC_ORIGIN });
   if (accounts && localPersistent) throw new Error("Google accounts cannot be combined with --local-persistent");
-  const app = createHostedRouter({ image: process.env.PI_WEB_FULL_WORKER_IMAGE || DEFAULT_IMAGE, localPersistent, accounts });
+  const template = !preparingTemplate && process.env.PI_WEB_USE_TEMPLATE === "1" ? templateStorage : false;
+  const app = createHostedRouter({ image: process.env.PI_WEB_FULL_WORKER_IMAGE || DEFAULT_IMAGE, localPersistent, accounts, template });
   const port = Number(process.env.PI_WEB_HOSTED_PORT || 30142);
   app.server.listen(port, "127.0.0.1", () => console.log(`Hosted Pi Web prototype: http://127.0.0.1:${port}`));
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { void app.close().finally(() => process.exit(0)); });

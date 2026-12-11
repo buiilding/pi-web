@@ -29,6 +29,16 @@ Open `http://127.0.0.1:30142/`. The first request builds a worker and may take a
 
 For a single local persistence experiment, start the router with `node examples/hosted-piweb/router.mjs --local-persistent`. This uses Docker volumes `piweb-local-workspace` and `piweb-local-home` across worker and router restarts. Every visitor to this router shares that workspace; it has no account authentication and must not be exposed publicly. The normal anonymous mode stays temporary. Browser-local preferences and software outside these volumes are not preserved. Back up the volumes separately.
 
+## New-user template
+
+To configure defaults, start a separate, private router on a different port with `PI_WEB_HOSTED_PORT=30150 node examples/hosted-piweb/router.mjs --template`. Open `http://127.0.0.1:30150/` on that machine, or use an SSH tunnel to reach it. It uses persistent Docker volumes `piweb-template-home` and `piweb-template-workspace`. Do not set the Google account environment variables for this router. Configure skills, plugins, MCPs, files, and Pi settings in its Pi Web UI, then close it before using the template. This mode has no account authentication and must not be exposed publicly.
+
+Start the ordinary router with `PI_WEB_USE_TEMPLATE=1` to copy those volumes into each new guest worker and each newly created account. Existing account volumes are never replaced; guests receive a fresh copy each time. Restart the ordinary router after setting the variable. The Windie provider and its temporary token are refreshed independently at worker startup, and missing default-model settings are filled in without overwriting settings from the template. Template files are copied, not shared with visitors. Templated accounts also have a small `-home-template-state` Docker volume recording that initialization finished; back it up along with the account's home and workspace volumes.
+
+The copy excludes Pi's `auth.json`, `mcp-auth.json`, and session history, but it is not a general secret scrubber: API keys or tokens in other files (including model and MCP configuration), and all workspace files, are copied. Keep personal credentials and private data out of the template. Browser-local preferences are not copied. Software installed outside the home and workspace volumes must be provided by the worker image. Keep the template unchanged while workers are being created. Back up the template volumes separately.
+
+Run `PI_WEB_WORKER_NETWORK=piweb-workers PI_WEB_GATEWAY_BIND=host.docker.internal node examples/hosted-piweb/template.test.mjs` on Docker Desktop to verify copying and account preservation with disposable volumes and no model calls. On Linux use the Docker bridge address for `PI_WEB_GATEWAY_BIND` instead.
+
 ## Google accounts
 
 Configure a Google OAuth web application with an authorized redirect URI of `https://windieos.com/api/hosted-auth/callback` (or `http://127.0.0.1:30149/api/hosted-auth/callback` for a local OAuth client). Set these environment variables on the router host before starting it:

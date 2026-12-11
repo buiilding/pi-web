@@ -1,10 +1,11 @@
 import { execFile as execFileCallback, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { promisify } from "node:util";
+import { pipeline } from "node:stream/promises";
 
 const execFile = promisify(execFileCallback);
 
-export async function startWorker({ gateway, models, image, localPersistent = false }) {
+export async function startWorker({ gateway, models, image, localPersistent = false, template = false }) {
   const network = process.env.PI_WEB_WORKER_NETWORK;
   const address = process.env.PI_WEB_GATEWAY_BIND;
   if (!network || !address) throw new Error("Set PI_WEB_WORKER_NETWORK and PI_WEB_GATEWAY_BIND");
@@ -21,6 +22,21 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
     "--cpus", "2", "--env", `PI_WEB_PASSWORD=${password}`, "--env", "PI_WEB_ALLOWED_HOSTS=windieos.com,www.windieos.com", "--env", "PI_WEB_HOSTED_PROVIDER=pi-web-hosted", "--env", "PI_WEB_SKIP_VERSION_CHECK=1", image];
   let started = false;
   try {
+    let initialize = !localPersistent;
+    let seeded = false;
+    if (template && localPersistent) {
+      const inspect = async (volume) => {
+        try { return JSON.parse((await execFile("docker", ["volume", "inspect", volume])).stdout)[0]; }
+        catch (error) { if (error.code === 1) return null; throw error; }
+      };
+      const [home, workspace] = await Promise.all([inspect(localPersistent.home), inspect(localPersistent.workspace)]);
+      if (!home && !workspace) {
+        await execFile("docker", ["volume", "create", "--label", "windie.template-init=1", localPersistent.home]);
+        initialize = true;
+      } else if (home?.Labels?.["windie.template-init"] === "1") {
+        initialize = true;
+      }
+    }
     if (localPersistent) {
       for (const volume of [localPersistent.workspace, localPersistent.home]) {
         await execFile("docker", ["run", "--rm", "--network", "none", "--user", "root", "--mount", `type=volume,src=${volume},dst=/data`, "--entrypoint", "chown", image, "1000:1000", "/data"], { timeout: 60_000 });
@@ -28,11 +44,39 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
     }
     await execFile("docker", args, { timeout: 60_000 });
     started = true;
+    if (template && initialize) {
+      // The marker is outside the user's volumes so account edits cannot reset initialization.
+      let initialized = false;
+      if (localPersistent) {
+        try { await execFile("docker", ["run", "--rm", "--network", "none", "--mount", `type=volume,src=${localPersistent.home}-template-state,dst=/state`, "--entrypoint", "test", image, "-f", "/state/initialized"]); initialized = true; }
+        catch (error) { if (error.code !== 1) throw error; }
+      }
+      if (!initialized) {
+        for (const [kind, target] of [["home", "/home/node"], ["workspace", "/workspace"]]) {
+          const excludes = kind === "home" ? ["--exclude=./.pi/agent/auth.json", "--exclude=./.pi/agent/mcp-auth.json", "--exclude=./.pi/agent/sessions", "--exclude=./.windie-template-initialized"] : [];
+          const source = spawn("docker", ["run", "--rm", "--network", "none", "--mount", `type=volume,src=${template[kind]},dst=/template,readonly`, "--entrypoint", "tar", image, "-C", "/template", ...excludes, "-cf", "-", "."], { stdio: ["ignore", "pipe", "pipe"] });
+          const destination = spawn("docker", ["exec", "-i", name, "tar", "-C", target, "-xf", "-"], { stdio: ["pipe", "ignore", "pipe"] });
+          const wait = (child) => new Promise((resolve, reject) => {
+            let stderr = "";
+            child.stderr.on("data", (chunk) => { stderr += chunk; });
+            child.on("error", reject);
+            child.on("close", (code) => code === 0 ? resolve() : reject(new Error(`Template copy failed: ${stderr}`)));
+          });
+          const results = await Promise.allSettled([pipeline(source.stdout, destination.stdin), wait(source), wait(destination)]);
+          for (const result of [results[1], results[2]]) {
+            if (result.status === "rejected") throw result.reason;
+          }
+          // tar can exit after its end marker before Docker finishes closing stdin.
+          if (results[0].status === "rejected" && results[0].reason.code !== "ERR_STREAM_PREMATURE_CLOSE") throw results[0].reason;
+        }
+        seeded = true;
+      }
+    }
     const modelConfig = { providers: { "pi-web-hosted": {
       name: "Windie", baseUrl: `http://${address}:${gateway.port}/v1`, api: "pi-messages", apiKey: gateway.token, models,
     } } };
     const settings = models[0] ? { defaultProvider: "pi-web-hosted", defaultModel: models[0].id } : {};
-    const script = 'const fs=require("node:fs");let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const v=JSON.parse(s);const dir="/home/node/.pi/agent";fs.mkdirSync(dir,{recursive:true,mode:0o700});const modelsPath=dir+"/models.json";const settingsPath=dir+"/settings.json";const read=p=>{try{return JSON.parse(fs.readFileSync(p,"utf8"))}catch(e){if(e.code==="ENOENT")return {};throw e}};const existing=read(modelsPath);existing.providers={...existing.providers,...v.models.providers};fs.writeFileSync(modelsPath,JSON.stringify(existing),{mode:0o600});if(!fs.existsSync(settingsPath))fs.writeFileSync(settingsPath,JSON.stringify(v.settings),{mode:0o600});for(const name of fs.readdirSync("/app/.next-seed")){if(name==="prerender-manifest.json")fs.copyFileSync("/app/.next-seed/"+name,"/app/.next/"+name);else fs.symlinkSync("/app/.next-seed/"+name,"/app/.next/"+name)}fs.mkdirSync("/app/.next/cache",{recursive:true})});';
+    const script = 'const fs=require("node:fs");let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const v=JSON.parse(s);const dir="/home/node/.pi/agent";fs.mkdirSync(dir,{recursive:true,mode:0o700});const modelsPath=dir+"/models.json";const settingsPath=dir+"/settings.json";const read=p=>{try{return JSON.parse(fs.readFileSync(p,"utf8"))}catch(e){if(e.code==="ENOENT")return {};throw e}};const existing=read(modelsPath);existing.providers={...existing.providers,...v.models.providers};fs.writeFileSync(modelsPath,JSON.stringify(existing),{mode:0o600});if(v.seeded||!fs.existsSync(settingsPath))fs.writeFileSync(settingsPath,JSON.stringify({...v.settings,...read(settingsPath)}),{mode:0o600});for(const name of fs.readdirSync("/app/.next-seed")){if(name==="prerender-manifest.json")fs.copyFileSync("/app/.next-seed/"+name,"/app/.next/"+name);else fs.symlinkSync("/app/.next-seed/"+name,"/app/.next/"+name)}fs.mkdirSync("/app/.next/cache",{recursive:true})});';
     await new Promise((resolve, reject) => {
       const child = spawn("docker", ["exec", "-i", name, "node", "-e", script], { stdio: ["pipe", "ignore", "pipe"] });
       let stderr = "";
@@ -40,8 +84,9 @@ export async function startWorker({ gateway, models, image, localPersistent = fa
       child.stdin.on("error", () => {});
       child.on("error", reject);
       child.on("close", (code) => code === 0 ? resolve() : reject(new Error(`Worker configuration failed: ${stderr}`)));
-      child.stdin.end(JSON.stringify({ models: modelConfig, settings }));
+      child.stdin.end(JSON.stringify({ models: modelConfig, settings, seeded }));
     });
+    if (seeded && localPersistent) await execFile("docker", ["run", "--rm", "--network", "none", "--user", "root", "--mount", `type=volume,src=${localPersistent.home}-template-state,dst=/state`, "--entrypoint", "touch", image, "/state/initialized"]);
     await execFile("docker", ["exec", "-d", "--workdir", "/app", name, "node", "bin/pi-web.js"], { timeout: 30_000 });
     const { stdout } = await execFile("docker", ["port", name, "30141/tcp"], { timeout: 30_000 });
     const match = /^127\.0\.0\.1:(\d+)\s*$/.exec(stdout);
