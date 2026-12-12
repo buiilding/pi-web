@@ -10,6 +10,7 @@ const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() }, intero
 const gateway = await jiti.import("../../lib/hosted-model-gateway.ts");
 const runtimes = await jiti.import("../../lib/hosted-model-runtime.ts");
 const { hostedUsageStore } = await jiti.import("../../lib/hosted-usage.ts");
+const { hostedAccessPolicy } = await jiti.import("../../lib/hosted-access.ts");
 const { createWebSessionToken } = await jiti.import("../../lib/web-auth.ts");
 const COOKIE = "pi_web_visitor";
 const USAGE_COOKIE = "pi_web_usage";
@@ -24,7 +25,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
   const token = () => randomBytes(32).toString("base64url");
   const localId = token();
 
-  async function ensureVisitor(id, usageId, storage) {
+  async function ensureVisitor(id, usageId, storage, access) {
     if (stopping.has(id)) await stopping.get(id);
     const current = visitors.get(id);
     if (current) return current;
@@ -34,9 +35,9 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
     const creation = (async () => {
       const startedAt = performance.now();
       await prepareVisitor?.(id, runtimes);
-      const key = await gateway.registerHostedGateway(id, usageId);
+      const key = await gateway.registerHostedGateway(id, usageId, access);
       try {
-        const available = await runtimes.getHostedAvailableModels(id);
+        const available = await runtimes.getHostedAvailableModels(id, access().hostModels);
         const agentDir = getAgentDir();
         const settings = SettingsManager.create(agentDir, agentDir);
         const preferred = available.find((model) => model.provider === settings.getDefaultProvider() && model.id === settings.getDefaultModel());
@@ -98,6 +99,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
       const accountCookie = parts.find((part) => part.startsWith("windie_account="))?.slice("windie_account=".length);
       const accountId = accounts?.account(accountCookie);
       const accountKey = accountId ? `account-${accountId}` : null;
+      const access = () => hostedAccessPolicy(accountId ? accounts.access(accountId) : "standard");
       if (url.pathname === "/api/hosted-presence" && req.method === "POST") {
         const current = accountKey ? visitors.get(accountKey) : supplied && ID_PATTERN.test(supplied) ? visitors.get(supplied) : undefined;
         if (!current) { res.writeHead(410).end(); return; }
@@ -114,14 +116,15 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
       const id = accountKey || (localPersistent ? localId : known ? supplied : token());
       const usageId = accountKey || (suppliedUsage && ID_PATTERN.test(suppliedUsage) ? suppliedUsage : token());
       const storage = accountId ? { name: `piweb-full-account-${accountId.slice(0, 32)}`, home: `piweb-account-${accountId}-home` } : localPersistent;
-      const record = await ensureVisitor(id, usageId, storage);
+      const record = await ensureVisitor(id, usageId, storage, access);
       const newCookies = [];
       if (!accountKey && !known) newCookies.push(`${COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax`);
       if (!accountKey && suppliedUsage !== record.usageId) newCookies.push(`${USAGE_COOKIE}=${record.usageId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`);
       if (newCookies.length) res.setHeader("Set-Cookie", newCookies);
       if (url.pathname === "/api/hosted-usage" && req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        res.end(JSON.stringify(hostedUsageStore().read(record.usageId)));
+        const { requestLimit } = access();
+        res.end(JSON.stringify(hostedUsageStore().read(record.usageId, Date.now(), requestLimit)));
         return;
       }
       if (req.method === "GET" && url.pathname === "/" && !url.search) {

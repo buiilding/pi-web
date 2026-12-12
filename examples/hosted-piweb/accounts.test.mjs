@@ -49,6 +49,14 @@ try {
   const cwd = new URL(first.headers.get("location"), base).searchParams.get("cwd");
   assert.match(cwd, /^\/home\/node\/pi-cwd\/\d{8}$/);
   assert.equal((await b("/", { redirect: "manual" })).status, 302);
+  assert.equal((await (await a("/api/hosted-usage")).json()).limit, 100);
+  const accessDb = new DatabaseSync(dbPath);
+  accessDb.prepare("INSERT INTO account_access VALUES (?, ?)").run(accountA, "expanded");
+  assert.equal((await (await a("/api/hosted-usage")).json()).limit, null);
+  assert.equal((await (await b("/api/hosted-usage")).json()).limit, 100);
+  accessDb.prepare("UPDATE account_access SET policy = ? WHERE account = ?").run("standard", accountA);
+  assert.equal((await (await a("/api/hosted-usage")).json()).limit, 100);
+  accessDb.close();
   for (const request of [a, b]) assert.equal((await request("/api/cwd/validate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd }) })).status, 200);
   const upload = new FormData();
   upload.append("files", new Blob(["account A data"]), "private.txt");

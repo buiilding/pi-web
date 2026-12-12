@@ -3,6 +3,7 @@ import { createAgentSessionServices, getAgentDir, ModelRuntime, resolveModelScop
 import { createModelRuntimeWithExtensions } from "./model-runtime";
 import type { Credential, Model, Api } from "@earendil-works/pi-ai";
 import { llamaCppExtension } from "./pi-sdk-internals";
+import type { HostedAccessPolicy } from "./hosted-access";
 
 interface HostedRuntime {
   credentials: InMemoryCredentialStore;
@@ -54,12 +55,12 @@ export async function storeHostedCredential(visitorId: string, providerId: strin
 }
 
 /** Return models available to this visitor using their credentials first. */
-export async function getHostedAvailableModels(visitorId: string): Promise<readonly Model<Api>[]> {
+export async function getHostedAvailableModels(visitorId: string, hostModelsScope: HostedAccessPolicy["hostModels"] = "enabled"): Promise<readonly Model<Api>[]> {
   const visitor = await getHostedModelRuntime(visitorId);
   const host = await createModelRuntimeWithExtensions();
   const ownProviders = new Set((await visitor.listCredentials()).map((credential) => credential.providerId));
   const agentDir = getAgentDir();
-  const patterns = SettingsManager.create(agentDir, agentDir).getGlobalSettings().enabledModels;
+  const patterns = hostModelsScope === "enabled" ? SettingsManager.create(agentDir, agentDir).getGlobalSettings().enabledModels : undefined;
   const hostModels = (await scopedHostedModels(host, patterns)).filter((model) => !ownProviders.has(model.provider));
   const visitorModels = (await visitor.getAvailable()).filter((model) => ownProviders.has(model.provider));
   return [...hostModels, ...visitorModels];

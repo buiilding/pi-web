@@ -5,10 +5,11 @@ import type { Context, ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
 import { getHostedAvailableModels, getHostedProviderRuntime } from "./hosted-model-runtime";
 import { toHostedModelEvent } from "./hosted-model-events";
 import { hostedUsageStore } from "./hosted-usage";
+import { hostedAccessPolicy, type HostedAccessPolicy } from "./hosted-access";
 
 interface GatewayState {
   server?: Promise<{ server: Server; port: number }>;
-  tokens: Map<string, { visitorId: string; usageId: string }>;
+  tokens: Map<string, { visitorId: string; usageId: string; access: () => HostedAccessPolicy }>;
 }
 
 const GATEWAY = Symbol.for("pi-web.hostedModelGateway");
@@ -35,7 +36,7 @@ export function parseHostedModelId(id: string): { provider: string; id: string }
 }
 
 /** Allocate a gateway token for a visitor's worker and start the gateway. */
-export async function registerHostedGateway(visitorId: string, usageId: string): Promise<{ token: string; port: number }> {
+export async function registerHostedGateway(visitorId: string, usageId: string, access: () => HostedAccessPolicy = () => hostedAccessPolicy("standard")): Promise<{ token: string; port: number }> {
   const state = gateway();
   const bindAddress = process.env.PI_WEB_GATEWAY_BIND;
   if (!bindAddress || bindAddress === "0.0.0.0" || bindAddress === "::") {
@@ -53,7 +54,7 @@ export async function registerHostedGateway(visitorId: string, usageId: string):
   });
   const { port } = await state.server;
   const token = randomBytes(32).toString("base64url");
-  state.tokens.set(token, { visitorId, usageId });
+  state.tokens.set(token, { visitorId, usageId, access });
   return { token, port };
 }
 
@@ -87,7 +88,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     const decoded = parseHostedModelId(body.model);
     if (!decoded) throw new Error("Invalid model");
     const { provider, id: modelId } = decoded;
-    if (!(await getHostedAvailableModels(visitorId)).some((entry) => entry.provider === provider && entry.id === modelId)) {
+    const policy = identity.access();
+    if (!(await getHostedAvailableModels(visitorId, policy.hostModels)).some((entry) => entry.provider === provider && entry.id === modelId)) {
       throw new Error("Model unavailable");
     }
     const runtime = await getHostedProviderRuntime(visitorId, provider);
@@ -104,8 +106,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       return { ...message, provider: original.provider, model: original.id, api: previousModel?.api ?? message.api };
     }));
     const options = ("options" in body && body.options && typeof body.options === "object" ? body.options : {}) as ModelsSimpleStreamOptions;
-    if (!hostedUsageStore().consume(usageId)) {
-      const { resetsAt } = hostedUsageStore().read(usageId);
+    if (!hostedUsageStore().consume(usageId, Date.now(), policy.requestLimit)) {
+      const { resetsAt } = hostedUsageStore().read(usageId, Date.now(), policy.requestLimit);
       const resetMessage = resetsAt === null ? "Please try again." : `Resets at ${new Date(resetsAt).toISOString()}.`;
       res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: `Windie daily allowance exhausted. ${resetMessage}` } }));
       return;

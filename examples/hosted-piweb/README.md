@@ -53,6 +53,20 @@ export PI_WEB_PUBLIC_ORIGIN='https://windieos.com'
 
 For local use set the public origin to `http://127.0.0.1:30149` and set `PI_WEB_HOSTED_PORT=30149`. The origin must match the address used in the browser and the registered redirect URI. Do not combine Google accounts with `--local-persistent`. When configured, the hosted sidebar shows sign-in and sign-out controls. A Google account is identified by its verified Google subject and receives a separate home Docker volume; a guest continues to use temporary storage. Google profile access supplies the account's display name; sessions created before profile access was added show a generic name until the next sign-in. Signing in starts the account workspace, not a copy of the current guest workspace. Sign-in sessions are held in `~/.pi-web/hosted-accounts.sqlite`; back up that database and the account volumes. The browser session expires after 30 days. Browser-local preferences and software outside the saved home do not move across devices.
 
+### Account access policies
+
+Guests and accounts without an assignment use `standard`: 100 Windie requests per 24 hours and the host's enabled model scope. `expanded` has no Windie request limit and may use every model available through the host's configured providers. Requests are still counted for expanded accounts; switching back to standard applies the limit to the current 24-hour count. Provider limits and costs still apply. Policies apply only to the hosted Windie provider, not a visitor's own provider connections.
+
+After starting the updated router, use these commands on the router host to list accounts and assign an existing account by its full account ID:
+
+```sh
+node examples/hosted-piweb/access.mjs list
+node examples/hosted-piweb/access.mjs set ACCOUNT_ID expanded
+node examples/hosted-piweb/access.mjs set ACCOUNT_ID standard
+```
+
+Names may not be unique; the assignment is stored against the account ID, never the name. The gateway enforces changes on the next request. The worker's visible model catalog is built at startup: close the account's tabs and let its worker stop, then return to see an updated list. Existing worker model settings can also disable models in that account's own Pi Web settings. The account database stores the assignments, so back it up with the account data. Policies are defined in `lib/hosted-access.ts`; there is no subscription or payment integration yet. Unlimited usage is not a spending cap.
+
 Run `node examples/hosted-piweb/accounts.test.mjs` with the network and gateway environment above to check separate account volumes and persistence using fixture sessions. Actual Google sign-in requires configured Google OAuth credentials and a browser.
 
 Run `node examples/hosted-piweb/persistent.test.mjs` with the network and gateway environment above to check recreation with dedicated temporary test volumes and a faux provider.

@@ -26,6 +26,7 @@ export function createAccounts({ clientId, clientSecret, publicOrigin, databaseP
   if (dbPath !== ":memory:") chmodSync(dbPath, 0o600);
   db.exec("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)");
   db.exec("CREATE TABLE IF NOT EXISTS account_profiles (account TEXT PRIMARY KEY, display_name TEXT)");
+  db.exec("CREATE TABLE IF NOT EXISTS account_access (account TEXT PRIMARY KEY, policy TEXT NOT NULL)");
   const pending = new Map();
   const cookie = (name, value, age) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure}`;
 
@@ -33,6 +34,11 @@ export function createAccounts({ clientId, clientSecret, publicOrigin, databaseP
     if (!session || !/^[A-Za-z0-9_-]{43}$/.test(session)) return null;
     const row = db.prepare("SELECT account FROM sessions WHERE token_hash = ? AND expires > ?").get(hash(session), Date.now());
     return row?.account ?? null;
+  }
+
+  function access(accountId) {
+    const row = db.prepare("SELECT policy FROM account_access WHERE account = ?").get(accountId);
+    return row?.policy ?? "standard";
   }
 
   async function handle(req, res, url, parts) {
@@ -94,5 +100,5 @@ export function createAccounts({ clientId, clientSecret, publicOrigin, databaseP
     }
     return false;
   }
-  return { account, handle, close: () => db.close() };
+  return { account, access, handle, close: () => db.close() };
 }
