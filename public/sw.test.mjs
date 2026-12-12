@@ -190,7 +190,7 @@ test("notification click opens a window and rejects cross-origin targets", async
 // A reachable port backed by a dead upstream answers nothing at all, so these
 // tests drive fetch() with a stub that only settles once the worker aborts it.
 function installOfflineStub() {
-  const offline = new Response("<!doctype html><title>Pi Web is offline</title>", {
+  const offline = new Response("<!doctype html><title>WindieOS is offline</title>", {
     status: 200,
     headers: { "Content-Type": "text/html" },
   });
@@ -296,7 +296,7 @@ test("a stalled navigation falls back to offline.html", async () => {
     const response = await pending;
 
     assert.equal(wasAborted(), true, "a hung upstream must be aborted, not awaited forever");
-    assert.match(await response.text(), /Pi Web is offline/);
+    assert.match(await response.text(), /WindieOS is offline/);
   } finally {
     mock.timers.reset();
   }
