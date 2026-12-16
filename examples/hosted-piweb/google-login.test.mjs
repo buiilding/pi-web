@@ -34,7 +34,11 @@ try {
   assert.equal(success.status, 303);
   const accountCookie = success.headers.getSetCookie().find((value) => value.startsWith("windie_account="))?.split(";", 1)[0];
   assert.ok(accountCookie);
+  assert.ok(success.headers.getSetCookie().some((value) => value.startsWith("windie_device=") && value.includes("Max-Age=0")));
   assert.equal((await (await fetch(`${base}/api/hosted-account`, { headers: { cookie: accountCookie } })).json()).signedIn, true);
+  const logout = await fetch(`${base}/api/hosted-auth/logout`, { method: "POST", headers: { origin: "http://127.0.0.1:30149", cookie: accountCookie } });
+  assert.equal(logout.status, 204);
+  assert.ok(logout.headers.getSetCookie().some((value) => value.startsWith("windie_device=") && value.includes("Max-Age=0")));
   assert.equal((await fetch(retryCallback, { redirect: "manual", headers: { cookie: retryCookie } })).status, 400);
   assert.equal((await fetch(callback, { redirect: "manual", headers: { cookie: flowCookie } })).status, 400);
   const mismatched = await fetch(`${base}/api/hosted-auth/google`, { redirect: "manual" });

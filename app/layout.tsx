@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Noto_Sans_Mono } from "next/font/google";
 import { PwaRegistration } from "@/components/PwaRegistration";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
+import { WORKSPACE_REQUEST_GUARD } from "@/lib/workspace-request-guard";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 import "./settings.css";
@@ -73,6 +74,7 @@ export default function RootLayout({
             __html: THEME_INIT_SCRIPT,
           }}
         />
+        <script dangerouslySetInnerHTML={{ __html: WORKSPACE_REQUEST_GUARD }} />
       </head>
       <body translate="no" className="notranslate" suppressHydrationWarning>
         {children}

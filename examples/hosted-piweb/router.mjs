@@ -1,10 +1,15 @@
 import { createServer, request as httpRequest } from "node:http";
 import { randomBytes } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { chmodSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { createJiti } from "jiti";
 import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { startWorker, stopWorker } from "./worker.mjs";
 import { createAccounts } from "./accounts.mjs";
+import { createDeviceBridge } from "./device-bridge.mjs";
+import { createDevicePairing } from "./device-pairing.mjs";
 
 const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() }, interopDefault: true });
 const gateway = await jiti.import("../../lib/hosted-model-gateway.ts");
@@ -18,7 +23,7 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const DEFAULT_IMAGE = "pi-web-full-worker:prototype";
 const PRESENCE_TIMEOUT_MS = 15_000;
 
-export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, startHostedWorker = startWorker, stopHostedWorker = stopWorker, localPersistent = false, accounts = null, template = false } = {}) {
+export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, startHostedWorker = startWorker, stopHostedWorker = stopWorker, localPersistent = false, accounts = null, template = false, devices = null, publicOrigin = null } = {}) {
   const visitors = new Map();
   const creating = new Map();
   const stopping = new Map();
@@ -99,6 +104,64 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
       const accountCookie = parts.find((part) => part.startsWith("windie_account="))?.slice("windie_account=".length);
       const accountId = accounts?.account(accountCookie);
       const accountKey = accountId ? `account-${accountId}` : null;
+      if (devices && url.pathname.startsWith("/api/hosted-device/")) {
+        const json = (status, body) => res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(body));
+        if (url.pathname === "/api/hosted-device/begin" && req.method === "POST") {
+          let body = "";
+          for await (const chunk of req) { body += chunk; if (body.length > 2048) return json(413, { error: "Request too large" }); }
+          try { return json(200, devices.begin(JSON.parse(body).name)); } catch { return json(400, { error: "Invalid request" }); }
+        }
+        if (url.pathname === "/api/hosted-device/claim" && req.method === "POST") {
+          let body = "";
+          for await (const chunk of req) { body += chunk; if (body.length > 2048) return json(413, { error: "Request too large" }); }
+          try { const value = JSON.parse(body); return json(200, devices.claim(value.pairing, value.claim)); } catch { return json(400, { error: "Invalid request" }); }
+        }
+        if (!accountId) return json(401, { error: "Sign in required" });
+        if (req.method === "GET" && url.pathname === "/api/hosted-device/list") return json(200, { devices: devices.list(accountId).map((device) => ({ ...device, online: bridge.online(device.id) })), selected: parts.find((part) => part.startsWith("windie_device="))?.slice("windie_device=".length) || null });
+        if (req.method === "POST" && req.headers.origin === publicOrigin) {
+          let body = "";
+          for await (const chunk of req) { body += chunk; if (body.length > 2048) return json(413, { error: "Request too large" }); }
+          let value;
+          try { value = JSON.parse(body); } catch { return json(400, { error: "Invalid request" }); }
+          if (url.pathname === "/api/hosted-device/approve") return json(devices.approve(value.pairing, accountId) ? 200 : 400, {});
+          if (url.pathname === "/api/hosted-device/select") {
+            if (value.id !== null && !devices.get(accountId, value.id)) return json(404, { error: "Computer not found" });
+            const secure = publicOrigin?.startsWith("https:") ? "; Secure" : "";
+            res.setHeader("Set-Cookie", [`windie_device=${value.id || ""}; Path=/; HttpOnly; SameSite=Lax${secure}${value.id ? "" : "; Max-Age=0"}`, `windie_workspace=${value.id || "cloud"}; Path=/; SameSite=Lax${secure}`]);
+            return json(200, {});
+          }
+          if (url.pathname === "/api/hosted-device/revoke") {
+            if (!devices.revoke(accountId, value.id)) return json(404, {});
+            bridge.disconnect(value.id);
+            return json(200, {});
+          }
+        }
+        return json(403, { error: "Forbidden" });
+      }
+      const selectedDevice = parts.find((part) => part.startsWith("windie_device="))?.slice("windie_device=".length);
+      if (devices && selectedDevice && !accountId) { res.writeHead(401, { "Cache-Control": "no-store" }).end("Sign in to access this computer"); return; }
+      if (devices && accountId && url.pathname.startsWith("/api/") && !["GET", "HEAD", "OPTIONS"].includes(req.method) && req.headers["x-windie-workspace"] !== (selectedDevice || "cloud")) {
+        res.writeHead(409, { "Cache-Control": "no-store", "X-Windie-Workspace-Conflict": "1" }).end("Workspace changed in another tab. Reload before continuing.");
+        return;
+      }
+      if (devices && accountId && selectedDevice) {
+        const device = devices.get(accountId, selectedDevice);
+        if (!device) { res.writeHead(403).end("Computer not found"); return; }
+        if (req.headers["sec-fetch-site"] === "cross-site" || (req.headers.origin && req.headers.origin !== publicOrigin)) { res.writeHead(403).end("Forbidden"); return; }
+        if (url.pathname === "/api/hosted-presence" && req.method === "GET") { res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ enabled: true })); return; }
+        if (url.pathname === "/api/hosted-presence" && req.method === "POST") { res.writeHead(204, { "Cache-Control": "no-store" }).end(); return; }
+        if (url.pathname === "/api/hosted-usage" && req.method === "GET") {
+          const { requestLimit } = hostedAccessPolicy(accounts.access(accountId));
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(hostedUsageStore().read(accountKey, Date.now(), requestLimit)));
+          return;
+        }
+        if (!bridge.forward(device, req, res)) {
+          if (req.method === "GET" && url.pathname === "/") {
+            res.writeHead(503, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }).end(`<!doctype html><title>Computer offline</title><main><h1>Computer offline</h1><p>Your selected computer is disconnected. Reconnect it to continue.</p><button id="cloud">Switch to cloud workspace</button></main><script>document.getElementById('cloud').onclick=async()=>{const r=await fetch('/api/hosted-device/select',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:null})});if(r.ok){try{sessionStorage.setItem('windie-tab-workspace','cloud')}catch{}location.assign('/')}};</script>`);
+          } else res.writeHead(503, { "Cache-Control": "no-store" }).end("Computer is offline");
+        }
+        return;
+      }
       const access = () => hostedAccessPolicy(accountId ? accounts.access(accountId) : "standard");
       if (url.pathname === "/api/hosted-presence" && req.method === "POST") {
         const current = accountKey ? visitors.get(accountKey) : supplied && ID_PATTERN.test(supplied) ? visitors.get(supplied) : undefined;
@@ -163,16 +226,26 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
     });
   });
 
+  const bridge = devices ? createDeviceBridge(server, devices, (req) => {
+    if (req.headers.origin !== publicOrigin) return null;
+    const parts = (req.headers.cookie ?? "").split(";").map((part) => part.trim());
+    const accountCookie = parts.find((part) => part.startsWith("windie_account="))?.slice("windie_account=".length);
+    const id = parts.find((part) => part.startsWith("windie_device="))?.slice("windie_device=".length);
+    const account = accounts?.account(accountCookie);
+    return account && id ? devices.get(account, id) : null;
+  }) : null;
   return {
     server,
     async close() {
       clearInterval(timer);
+      bridge?.close();
       server.closeAllConnections();
       if (server.listening) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
       await Promise.allSettled([...creating.values()]);
       await Promise.all([...visitors.keys()].map(removeVisitor));
       await Promise.allSettled([...stopping.values()]);
       accounts?.close();
+      devices?.close();
     },
   };
 }
@@ -186,7 +259,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const accounts = createAccounts({ clientId: process.env.PI_WEB_GOOGLE_CLIENT_ID, clientSecret: process.env.PI_WEB_GOOGLE_CLIENT_SECRET, publicOrigin: process.env.PI_WEB_PUBLIC_ORIGIN });
   if (accounts && localPersistent) throw new Error("Google accounts cannot be combined with --local-persistent");
   const template = !preparingTemplate && process.env.PI_WEB_USE_TEMPLATE === "1" ? templateStorage : false;
-  const app = createHostedRouter({ image: process.env.PI_WEB_FULL_WORKER_IMAGE || DEFAULT_IMAGE, localPersistent, accounts, template });
+  let devices = null;
+  if (process.env.PI_WEB_DEVICE_PREVIEW === "1") {
+    if (!accounts) throw new Error("Device preview requires Google account configuration");
+    const dir = join(homedir(), ".pi-web");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const deviceDatabase = join(dir, "hosted-devices.sqlite");
+    devices = createDevicePairing(deviceDatabase);
+    chmodSync(deviceDatabase, 0o600);
+  }
+  const app = createHostedRouter({ image: process.env.PI_WEB_FULL_WORKER_IMAGE || DEFAULT_IMAGE, localPersistent, accounts, template, devices, publicOrigin: process.env.PI_WEB_PUBLIC_ORIGIN });
   const port = Number(process.env.PI_WEB_HOSTED_PORT || 30142);
   app.server.listen(port, "127.0.0.1", () => console.log(`Hosted Pi Web prototype: http://127.0.0.1:${port}`));
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { void app.close().finally(() => process.exit(0)); });

@@ -53,12 +53,14 @@ export function HostedUsage() {
     { type: "item", id: "switch", label: "Switch account", onSelect: () => {
       const url = new URL(account.signInUrl);
       url.searchParams.set("switch", "1");
+      try { sessionStorage.removeItem("windie-tab-workspace"); } catch {}
       window.location.assign(url.href);
     } },
     { type: "separator", id: "logout-separator" },
     { type: "item", id: "logout", label: "Log out", onSelect: () => {
       void fetch("/api/hosted-auth/logout", { method: "POST" }).then((response) => {
         if (!response.ok) throw new Error("Unable to log out");
+        try { sessionStorage.removeItem("windie-tab-workspace"); } catch {}
         window.location.assign(window.location.origin);
       }).catch(() => setError("Unable to log out. Try again."));
     } },

@@ -84,7 +84,7 @@ export function createAccounts({ clientId, clientSecret, publicOrigin, databaseP
         db.prepare("INSERT INTO sessions (token_hash, account, expires) VALUES (?, ?, ?)").run(hash(session), accountId, Date.now() + SESSION_AGE * 1000);
         const previousSession = get("windie_account");
         if (previousSession) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hash(previousSession));
-        res.writeHead(303, { Location: "/", "Set-Cookie": [cookie("windie_account", session, SESSION_AGE), cookie("windie_oauth", "", 0), cookie("pi_web_visitor", "", 0)], "Cache-Control": "no-store" }).end();
+        res.writeHead(303, { Location: "/", "Set-Cookie": [cookie("windie_account", session, SESSION_AGE), cookie("windie_oauth", "", 0), cookie("pi_web_visitor", "", 0), cookie("windie_device", "", 0), `windie_workspace=cloud; Path=/; SameSite=Lax${secure}`], "Cache-Control": "no-store" }).end();
       } catch (error) {
         console.error("Google sign-in failed:", error instanceof Error ? error.message : error);
         res.writeHead(400, { "Cache-Control": "no-store" }).end("Sign-in failed. Please try again.");
@@ -95,7 +95,7 @@ export function createAccounts({ clientId, clientSecret, publicOrigin, databaseP
       if (req.headers.origin !== publicOrigin) { res.writeHead(403).end(); return true; }
       const session = get("windie_account");
       if (session) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hash(session));
-      res.writeHead(204, { "Set-Cookie": [cookie("windie_account", "", 0), cookie("pi_web_visitor", "", 0)], "Cache-Control": "no-store" }).end();
+      res.writeHead(204, { "Set-Cookie": [cookie("windie_account", "", 0), cookie("pi_web_visitor", "", 0), cookie("windie_device", "", 0), `windie_workspace=cloud; Path=/; SameSite=Lax${secure}`], "Cache-Control": "no-store" }).end();
       return true;
     }
     return false;

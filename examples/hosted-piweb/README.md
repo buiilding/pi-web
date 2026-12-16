@@ -51,6 +51,21 @@ export PI_WEB_GOOGLE_CLIENT_SECRET='your-client-secret'
 export PI_WEB_PUBLIC_ORIGIN='https://windieos.com'
 ```
 
+### Connected computers
+
+Set `PI_WEB_DEVICE_PREVIEW=1` before starting the router to enable computer pairing. Rebuild the worker image after updating the application so the cloud workspace includes the selector. Back up `~/.pi-web/hosted-devices.sqlite` with the account database. The reverse proxy must support WebSocket upgrades on `/api/hosted-device/bridge`.
+
+On the Mac, run the connector from this checkout with Node 22.19 or later and its dependencies installed:
+
+```sh
+cd ~/WindieOS-hosted-piweb
+WINDIE_ORIGIN=https://windieos.com node examples/hosted-piweb/device-client.mjs
+```
+
+Enter the printed pairing code under **Connect a computer** in the signed-in WindieOS workspace. Keep the connector running. It uses an existing Pi Web server on port 30141, or attempts to start the built Pi Web from this checkout. Its device credential is stored in `~/.pi-web/windie-device.json`. Select the connected computer from the workspace selector; if it disconnects, WindieOS reports it offline instead of falling back to the cloud. Selecting a workspace in one browser tab affects other tabs in that browser; stale tabs block commands until reloaded.
+
+This is an experimental integration. The server and connector have not been verified together over the public domain, and the connector is a command-line process rather than a packaged installer.
+
 For local use set the public origin to `http://127.0.0.1:30149` and set `PI_WEB_HOSTED_PORT=30149`. The origin must match the address used in the browser and the registered redirect URI. Do not combine Google accounts with `--local-persistent`. When configured, the hosted sidebar shows sign-in and sign-out controls. A Google account is identified by its verified Google subject and receives a separate home Docker volume; a guest continues to use temporary storage. Google profile access supplies the account's display name; sessions created before profile access was added show a generic name until the next sign-in. Signing in starts the account workspace, not a copy of the current guest workspace. Sign-in sessions are held in `~/.pi-web/hosted-accounts.sqlite`; back up that database and the account volumes. The browser session expires after 30 days. Browser-local preferences and software outside the saved home do not move across devices.
 
 ### Account access policies
