@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { copyText } from "@/lib/clipboard";
 import { openStackedDialog } from "@/lib/stacked-dialog";
 import { SidebarMenu, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
+import styles from "./WorkspaceSelector.module.css";
 
 type Workspace = "cloud" | "desktop" | "macbook";
 type Dialog = "connect" | "manage" | null;
@@ -17,7 +19,21 @@ const examples: Record<Workspace, { name: string; detail: string }> = {
   macbook: { name: "MacBook Air", detail: "Offline · macOS" },
 };
 
-/** Preview workspace selection without connecting to or operating a computer. */
+function MacConnectorCommand() {
+  const command = `curl -fsS ${window.location.origin}/connect | sh`;
+  const [label, setLabel] = useState("Copy");
+  return <>
+    <p>Run this command in Terminal on the Mac you want to connect. Keep Terminal open while you use it.</p>
+    <div className={styles.command}>
+      <code>{command}</code>
+      <button type="button" aria-live="polite" onClick={() => {
+        void copyText(command).then(() => setLabel("Copied"), () => setLabel("Select and copy manually"));
+      }}>{label}</button>
+    </div>
+  </>;
+}
+
+/** Switch between the hosted workspace and computers paired with this account. */
 export function WorkspaceSelector() {
   const [selected, setSelected] = useState<Workspace>("cloud");
   const [anchor, setAnchor] = useState<SidebarMenuAnchor | null>(null);
@@ -105,14 +121,18 @@ export function WorkspaceSelector() {
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="workspace-dialog-title" tabIndex={-1} className="workspace-dialog">
         <div className="workspace-dialog-heading"><h2 id="workspace-dialog-title">{dialog === "connect" ? "Connect a computer" : "Manage computers"}</h2><button type="button" onClick={() => setDialog(null)} aria-label="Close">×</button></div>
         {signInRequired ? <p>Sign in to your WindieOS account to connect a computer.</p> : realDevices && dialog === "connect" ? <>
-          <p>Run the connector on the computer you want to access, then enter its pairing code.</p>
-          <label htmlFor="workspace-pair-code">Pairing code</label>
-          <input id="workspace-pair-code" value={pairingCode} onChange={(event) => setPairingCode(event.target.value)} className="workspace-pair-input" autoComplete="off" />
-          <button type="button" className="workspace-dialog-action" onClick={() => {
+          <MacConnectorCommand />
+          <form onSubmit={(event) => {
+            event.preventDefault();
             void fetch("/api/hosted-device/approve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairing: pairingCode.trim() }) })
-              .then((response) => { if (!response.ok) throw new Error(); setNotice("Computer approved. It will connect shortly."); setPairingCode(""); })
+              .then((response) => { if (!response.ok) throw new Error(); setNotice("Approved. Choose your Mac from Workspaces when it comes online."); setPairingCode(""); })
               .catch(() => setNotice("Could not approve this code. Check it and try again."));
-          }}>Approve computer</button>
+          }}>
+            <label htmlFor="workspace-pair-code">Pairing code</label>
+            <input id="workspace-pair-code" value={pairingCode} placeholder="Paste the code from Terminal" onChange={(event) => setPairingCode(event.target.value)} className="workspace-pair-input" autoComplete="off" autoCapitalize="none" spellCheck={false} required />
+            <p className={styles.access}>Approving lets this account access files and run commands on your Mac. Only enter a code from your own Mac.</p>
+            <button type="submit" className="workspace-dialog-action" disabled={!pairingCode.trim()}>Approve computer</button>
+          </form>
           {notice && <p role="status">{notice}</p>}
         </> : realDevices && dialog === "manage" ? <>
           <p>Your connected computers.</p>

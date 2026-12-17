@@ -10,6 +10,7 @@ import { startWorker, stopWorker } from "./worker.mjs";
 import { createAccounts } from "./accounts.mjs";
 import { createDeviceBridge } from "./device-bridge.mjs";
 import { createDevicePairing } from "./device-pairing.mjs";
+import { createDeviceDownload } from "./device-download.mjs";
 
 const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() }, interopDefault: true });
 const gateway = await jiti.import("../../lib/hosted-model-gateway.ts");
@@ -29,6 +30,7 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
   const stopping = new Map();
   const token = () => randomBytes(32).toString("base64url");
   const localId = token();
+  const download = devices && createDeviceDownload(image, publicOrigin);
 
   async function ensureVisitor(id, usageId, storage, access) {
     if (stopping.has(id)) await stopping.get(id);
@@ -96,6 +98,9 @@ export function createHostedRouter({ image = DEFAULT_IMAGE, prepareVisitor, star
       const supplied = parts.find((part) => part.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
       const suppliedUsage = parts.find((part) => part.startsWith(`${USAGE_COOKIE}=`))?.slice(USAGE_COOKIE.length + 1);
       const url = new URL(req.url ?? "/", "http://localhost");
+      if (download && req.method === "GET" && (url.pathname === "/connect" || url.pathname === "/connect/mac.tar.gz")) {
+        return download(res, url.pathname);
+      }
       if (accounts && await accounts.handle(req, res, url, parts)) return;
       if (!accounts && url.pathname === "/api/hosted-account" && req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ enabled: false, signedIn: false }));

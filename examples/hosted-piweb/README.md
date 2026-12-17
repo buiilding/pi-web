@@ -55,16 +55,26 @@ export PI_WEB_PUBLIC_ORIGIN='https://windieos.com'
 
 Set `PI_WEB_DEVICE_PREVIEW=1` before starting the router to enable computer pairing. Rebuild the worker image after updating the application so the cloud workspace includes the selector. Back up `~/.pi-web/hosted-devices.sqlite` with the account database. The reverse proxy must support WebSocket upgrades on `/api/hosted-device/bridge`.
 
-On the Mac, run the connector from this checkout with Node 22.19 or later and its dependencies installed:
+In the signed-in workspace, open **Connect a computer**. Copy the command and run it in Terminal on the Mac you want to access. For the production domain, the command is
+
+```sh
+curl -fsS https://windieos.com/connect | sh
+```
+
+The router serves the installer and the Mac package directly from the worker build, without starting a cloud workspace. Rebuild the worker image and restart the router to publish a new package. The installer downloads a private Node runtime from nodejs.org and the prebuilt app from the configured public origin. It verifies both downloads and caches them under `~/Library/Application Support/WindieOS/Connector`. No checkout, global Node installation, or administrator access is required.
+
+Paste the code printed in Terminal into the dialog and approve it. This grants the signed-in account access to files and commands as the Mac user. The connector starts its own loopback server and uses the Mac's Pi settings and model providers. On a fresh Mac, configure a provider in **Models** to chat. Keep Terminal open and the Mac awake. Control-C stops the connector. Run the same command to reconnect using the pairing saved in `~/.pi-web/windie-device.json`.
+
+Select the computer in the workspace menu from any browser signed into the same account. If the Mac disconnects, WindieOS reports it offline. Selecting a workspace affects other tabs in the same browser. Stale tabs block commands until reloaded.
+
+For development from a checkout with Node 22.19 or later and dependencies installed, start a local Pi Web server on port 30141 or use an existing production build, then run
 
 ```sh
 cd ~/WindieOS-hosted-piweb
 WINDIE_ORIGIN=https://windieos.com node examples/hosted-piweb/device-client.mjs
 ```
 
-Enter the printed pairing code under **Connect a computer** in the signed-in WindieOS workspace. Keep the connector running. It uses an existing Pi Web server on port 30141, or attempts to start the built Pi Web from this checkout. Its device credential is stored in `~/.pi-web/windie-device.json`. Select the connected computer from the workspace selector; if it disconnects, WindieOS reports it offline instead of falling back to the cloud. Selecting a workspace in one browser tab affects other tabs in that browser; stale tabs block commands until reloaded.
-
-This is an experimental integration. The server and connector have not been verified together over the public domain, and the connector is a command-line process rather than a packaged installer.
+On macOS, run `WINDIE_TEST_MAC_IMAGE=pi-web-full-worker:prototype node --test examples/hosted-piweb/device-install.test.mjs` to test the installer with a temporary home, a local router, and a fixture account.
 
 For local use set the public origin to `http://127.0.0.1:30149` and set `PI_WEB_HOSTED_PORT=30149`. The origin must match the address used in the browser and the registered redirect URI. Do not combine Google accounts with `--local-persistent`. When configured, the hosted sidebar shows sign-in and sign-out controls. A Google account is identified by its verified Google subject and receives a separate home Docker volume; a guest continues to use temporary storage. Google profile access supplies the account's display name; sessions created before profile access was added show a generic name until the next sign-in. Signing in starts the account workspace, not a copy of the current guest workspace. Sign-in sessions are held in `~/.pi-web/hosted-accounts.sqlite`; back up that database and the account volumes. The browser session expires after 30 days. Browser-local preferences and software outside the saved home do not move across devices.
 
